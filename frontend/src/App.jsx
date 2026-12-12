@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { AlertCircle, RefreshCw, ShieldCheck, Palette, Menu } from 'lucide-react';
+import { AlertCircle, RefreshCw, ShieldCheck, Palette, LogOut } from 'lucide-react';
 
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
@@ -123,7 +123,7 @@ export default function App() {
     }
     return saved;
   });
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false); // Mobile drawer state
+  // Mobile drawer no longer opened from mobile top bar; desktop sidebar & mobile bottom nav remain active
 
   // Auth State
   const [authUser, setAuthUser] = useState(() => {
@@ -1797,25 +1797,8 @@ export default function App() {
         className="md:hidden flex items-center justify-between px-3.5 pb-3 border-b z-20 shrink-0 safe-top"
         style={{ backgroundColor: 'var(--wm-surface)', borderColor: 'var(--wm-border)' }}
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => setIsSidebarOpen(true)}
-            className="p-2 -ml-1 rounded-xl cursor-pointer transition-colors active:scale-95"
-            style={{ color: 'var(--wm-text)', backgroundColor: 'var(--wm-soft)' }}
-            title="Open Navigation & Account Menu"
-            aria-label="Open Navigation Menu"
-          >
-            <Menu size={18} />
-          </button>
-          <Logo size={24} />
-          <span className="font-black text-xs uppercase tracking-wider truncate" style={{ color: 'var(--wm-text)' }}>Wellmora</span>
-          <span
-            className="hidden xs:inline-block px-1.5 py-0.5 text-[9px] font-bold rounded tracking-wide uppercase"
-            style={{ backgroundColor: 'var(--wm-soft)', color: 'var(--wm-accent)' }}
-          >
-            Enterprise
-          </span>
+        <div className="flex items-center min-w-0">
+          <Logo size={28} />
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -1843,7 +1826,18 @@ export default function App() {
             <span>Theme</span>
           </button>
 
-          {!authUser && (
+          {authUser ? (
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="p-2 rounded-xl cursor-pointer transition-colors active:scale-95 text-rose-500 border"
+              style={{ backgroundColor: 'var(--wm-soft)', borderColor: 'var(--wm-border)' }}
+              title="Sign Out"
+              aria-label="Sign Out"
+            >
+              <LogOut size={16} />
+            </button>
+          ) : (
             <button
               type="button"
               onClick={() => setIsAuthModalOpen(true)}
@@ -1859,8 +1853,8 @@ export default function App() {
       <Sidebar
         activePage={activePage}
         setActivePage={setActivePage}
-        isOpen={isSidebarOpen}
-        onClose={() => setIsSidebarOpen(false)}
+        isOpen={false}
+        onClose={() => {}}
         theme={theme}
         toggleTheme={toggleTheme}
         colorTheme={colorTheme}
