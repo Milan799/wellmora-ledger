@@ -58,9 +58,9 @@ export default function TransactionTable({ transactions, onEdit, onDelete }) {
         return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
       case 'Purchase':
       case 'Wholesale Purchase':
-        return 'bg-amber-500/10 text-amber-600 dark:text-amber-450 border-amber-500/20';
+        return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
       case 'Logistics':
-        return 'bg-indigo-500/10 text-indigo-650 dark:text-indigo-400 border-indigo-500/20';
+        return 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20';
       case 'Marketing':
         return 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20';
       case 'Office Expense':
@@ -73,7 +73,7 @@ export default function TransactionTable({ transactions, onEdit, onDelete }) {
   if (transactions.length === 0) {
     return (
       <div className="glass-panel rounded-xl p-12 text-center border border-slate-200 dark:border-slate-800 animate-fade-in">
-        <div className="mx-auto w-12 h-12 bg-slate-100/50 dark:bg-slate-900/50 rounded-xl flex items-center justify-center text-slate-450 dark:text-slate-550 border border-slate-200/50 dark:border-slate-800/50 mb-3">
+        <div className="mx-auto w-12 h-12 bg-slate-100/50 dark:bg-slate-900/50 rounded-xl flex items-center justify-center text-slate-400 dark:text-slate-500 border border-slate-200/50 dark:border-slate-800/50 mb-3">
           <FileText size={22} />
         </div>
         <h3 className="text-sm font-bold text-slate-900 dark:text-slate-50 mb-1">No transactions found</h3>
@@ -114,7 +114,7 @@ export default function TransactionTable({ transactions, onEdit, onDelete }) {
                   </span>
                 ) : null}
                 {t.isHandCash && (
-                  <span className="inline-flex items-center px-1.5 py-0.2 rounded-md text-[8px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-450 border border-amber-500/20">
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[8px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                     In Hand Cash
                   </span>
                 )}
@@ -207,7 +207,7 @@ export default function TransactionTable({ transactions, onEdit, onDelete }) {
               <th className="px-4 py-3 text-center">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200/40 dark:divide-slate-800/40 text-xs text-slate-700 dark:text-slate-250">
+          <tbody className="divide-y divide-slate-200/40 dark:divide-slate-800/40 text-xs text-slate-700 dark:text-slate-200">
             {paginatedTransactions.map((t, idx) => (
               <tr 
                 key={t._id} 
@@ -249,7 +249,7 @@ export default function TransactionTable({ transactions, onEdit, onDelete }) {
                       </span>
                     )}
                     {t.isHandCash && (
-                      <span className="inline-flex items-center px-1.5 py-0.2 rounded-md text-[8px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-450 border border-amber-500/20">
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[8px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                         In Hand Cash
                       </span>
                     )}

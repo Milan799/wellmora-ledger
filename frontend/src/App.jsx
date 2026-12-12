@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { AlertCircle, RefreshCw, Sun, Moon, ShieldCheck, LogOut } from 'lucide-react';
+import { AlertCircle, RefreshCw, ShieldCheck, Palette, Menu } from 'lucide-react';
 
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
@@ -25,6 +25,11 @@ import Notification from './components/Notification';
 import ExportDropdown from './components/ExportDropdown';
 import AuthModal from './components/AuthModal';
 import ChangePasswordModal from './components/ChangePasswordModal';
+import ThemeSelectorSheet from './components/ThemeSelectorSheet';
+import {
+  DEFAULT_COLOR_THEME,
+  applyColorThemeToDocument
+} from './utils/themes';
 import {
   getTodayLocalDate,
   toLocalDateString,
@@ -132,6 +137,7 @@ export default function App() {
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('authToken') || '');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
+  const [isThemeSheetOpen, setIsThemeSheetOpen] = useState(false);
   const isSyncingOfflineRef = useRef(false);
 
   const handleAuthSuccess = (user, token) => {
@@ -158,11 +164,15 @@ export default function App() {
     triggerNotification('You have been signed out.', 'info');
   };
 
-  // Theme State
+  // Theme State (Default to Warm Light if not previously set)
   const [theme, setTheme] = useState(() => {
     const storedTheme = localStorage.getItem('theme');
     if (storedTheme) return storedTheme;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    return 'light';
+  });
+
+  const [colorTheme, setColorTheme] = useState(() => {
+    return localStorage.getItem('colorTheme') || DEFAULT_COLOR_THEME;
   });
 
   useEffect(() => {
@@ -173,7 +183,9 @@ export default function App() {
       root.classList.remove('dark');
     }
     localStorage.setItem('theme', theme);
-  }, [theme]);
+    localStorage.setItem('colorTheme', colorTheme);
+    applyColorThemeToDocument(colorTheme, theme);
+  }, [theme, colorTheme]);
 
   // Smooth, lag-free theme toggle using View Transitions API
   const toggleTheme = (event) => {
@@ -1778,47 +1790,62 @@ export default function App() {
   const isOnline = !errorLedger;
 
   return (
-    <div className="flex flex-col md:flex-row h-[100dvh] overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100">
+    <div className="flex flex-col md:flex-row h-[100dvh] overflow-hidden wm-app-bg transition-colors duration-300">
 
       {/* 1. Mobile Top Navigation Bar */}
-      <div className="md:hidden flex items-center justify-between p-3.5 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 z-20 shrink-0">
-        <div className="flex items-center gap-2">
+      <div
+        className="md:hidden flex items-center justify-between px-3.5 pb-3 border-b z-20 shrink-0 safe-top"
+        style={{ backgroundColor: 'var(--wm-surface)', borderColor: 'var(--wm-border)' }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setIsSidebarOpen(true)}
+            className="p-2 -ml-1 rounded-xl cursor-pointer transition-colors active:scale-95"
+            style={{ color: 'var(--wm-text)', backgroundColor: 'var(--wm-soft)' }}
+            title="Open Navigation & Account Menu"
+            aria-label="Open Navigation Menu"
+          >
+            <Menu size={18} />
+          </button>
           <Logo size={24} />
-          <span className="font-black text-xs text-slate-900 dark:text-slate-100 uppercase tracking-wider">Wellmora</span>
-          <span className="px-1.5 py-0.5 bg-violet-500/10 dark:bg-violet-950/45 text-[9px] font-bold text-violet-600 dark:text-violet-400 rounded tracking-wide uppercase">
+          <span className="font-black text-xs uppercase tracking-wider truncate" style={{ color: 'var(--wm-text)' }}>Wellmora</span>
+          <span
+            className="hidden xs:inline-block px-1.5 py-0.5 text-[9px] font-bold rounded tracking-wide uppercase"
+            style={{ backgroundColor: 'var(--wm-soft)', color: 'var(--wm-accent)' }}
+          >
             Enterprise
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
+            type="button"
             onClick={forceHardRefresh}
-            className="p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer transition-colors active:scale-95"
+            className="p-2 rounded-xl cursor-pointer transition-colors active:scale-95"
+            style={{ color: 'var(--wm-text)', backgroundColor: 'var(--wm-soft)' }}
             title="Clear Cache & Force Refresh Live Data"
+            aria-label="Sync Data"
           >
-            <RefreshCw size={17} className={loadingLedger || loadingBank || loadingPartner || loadingWholesale ? 'animate-spin text-emerald-500' : 'text-slate-600 dark:text-slate-300'} />
+            <RefreshCw size={16} className={loadingLedger || loadingBank || loadingPartner || loadingWholesale ? 'animate-spin text-emerald-500' : ''} />
           </button>
 
           <button
-            onClick={toggleTheme}
-            className="p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer transition-colors"
-            title={theme === 'dark' ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            type="button"
+            onClick={() => setIsThemeSheetOpen(true)}
+            className="px-2.5 py-1.5 rounded-xl cursor-pointer transition-all active:scale-95 flex items-center gap-1.5 border text-[11px] font-bold"
+            style={{ backgroundColor: 'var(--wm-soft)', borderColor: 'var(--wm-border)', color: 'var(--wm-text)' }}
+            title="Select Warm Theme & Mode"
           >
-            {theme === 'dark' ? <Sun size={17} className="text-amber-500" /> : <Moon size={17} className="text-slate-600" />}
+            <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundImage: 'var(--wm-grad)' }} />
+            <Palette size={13} style={{ color: 'var(--wm-accent)' }} />
           </button>
 
-          {authUser ? (
+          {!authUser && (
             <button
-              onClick={handleLogout}
-              className="p-2 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-600 dark:text-rose-400 rounded-xl cursor-pointer transition-colors active:scale-95 flex items-center justify-center"
-              title="Sign Out"
-            >
-              <LogOut size={16} />
-            </button>
-          ) : (
-            <button
+              type="button"
               onClick={() => setIsAuthModalOpen(true)}
-              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl cursor-pointer shadow-sm transition-all"
+              className="px-2.5 py-1.5 wm-gradient-btn text-xs font-bold rounded-xl cursor-pointer shadow-sm transition-all"
             >
               Sign In
             </button>
@@ -1834,6 +1861,8 @@ export default function App() {
         onClose={() => setIsSidebarOpen(false)}
         theme={theme}
         toggleTheme={toggleTheme}
+        colorTheme={colorTheme}
+        onSelectColorTheme={setColorTheme}
         authUser={authUser}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenChangePassword={() => setIsChangePasswordOpen(true)}
@@ -1841,7 +1870,7 @@ export default function App() {
       />
 
       {/* 3. Main Content Scrollable Pane */}
-      <main className="flex-1 h-full overflow-y-auto p-4 sm:p-6 lg:p-8 pb-20 md:pb-8">
+      <main className="flex-1 h-full overflow-y-auto overflow-x-hidden p-3.5 sm:p-6 lg:p-8 pb-mobile-nav">
 
         {!authUser ? (
           <div className="h-full min-h-[450px] flex flex-col items-center justify-center text-center p-8 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 rounded-3xl shadow-2xl space-y-5 animate-slide-up">
@@ -1914,7 +1943,7 @@ export default function App() {
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 w-full sm:w-auto sm:justify-end">
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
                     <button
                       onClick={forceHardRefresh}
                       className="p-2 bg-slate-100/50 dark:bg-slate-900/50 hover:bg-slate-200/50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-all active:scale-95 cursor-pointer shrink-0"
@@ -1929,7 +1958,7 @@ export default function App() {
 
                     <button
                       onClick={() => { setEditingTransaction(null); setIsFormOpen(true); }}
-                      className="flex-1 sm:flex-initial px-4 py-2 bg-violet-600 hover:bg-violet-500 active:scale-95 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 border border-violet-500/20 shadow-lg shadow-violet-500/10 cursor-pointer transition-all duration-200 whitespace-nowrap"
+                      className="flex-1 sm:flex-initial px-4 py-2 wm-gradient-btn active:scale-95 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-200 whitespace-nowrap"
                     >
                       Add Entry
                     </button>
@@ -2123,6 +2152,16 @@ export default function App() {
         onClose={() => setIsChangePasswordOpen(false)}
         apiBaseUrl={API_BASE_URL}
         onSuccess={(msg) => triggerNotification(msg, 'success')}
+      />
+
+      {/* Warm Theme Selector Bottom Sheet / Modal */}
+      <ThemeSelectorSheet
+        isOpen={isThemeSheetOpen}
+        onClose={() => setIsThemeSheetOpen(false)}
+        colorTheme={colorTheme}
+        onSelectColorTheme={setColorTheme}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
 
       {/* Toast Notifications */}

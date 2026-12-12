@@ -286,7 +286,7 @@ export default function PartnerCapitalStatement({ isOpen, onClose, partnerTransa
             </div>
 
             {/* Capital Summary Cards */}
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
               <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl">
                 <span className="text-[9px] font-extrabold uppercase tracking-wider text-emerald-800 block">Total Capital Contributed</span>
                 <span className="text-lg font-black text-emerald-700 mt-1 block">{formatCurrency(totalContributions)}</span>

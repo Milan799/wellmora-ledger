@@ -19,7 +19,7 @@ export default function Notification({ message, type = 'success', onClose }) {
       case 'error':
         return 'bg-rose-50/90 dark:bg-rose-950/80 border-rose-200/50 dark:border-rose-500/20 text-rose-700 dark:text-rose-400 shadow-[0_6px_24px_rgba(244,63,94,0.08)]';
       default:
-        return 'bg-slate-50/90 dark:bg-slate-900/90 border-slate-200/50 dark:border-slate-800 text-slate-700 dark:text-slate-350 shadow-md';
+        return 'bg-slate-50/95 dark:bg-slate-900/95 border-slate-200/70 dark:border-slate-800 text-slate-700 dark:text-slate-200 shadow-md';
     }
   };
 
@@ -35,13 +35,13 @@ export default function Notification({ message, type = 'success', onClose }) {
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 animate-toast-in">
-      <div className={`flex items-center gap-3 px-5 py-3.5 rounded-xl border backdrop-blur-md ${getTypeStyles()}`}>
+    <div className="fixed bottom-20 md:bottom-6 inset-x-4 md:inset-x-auto md:right-6 z-50 animate-toast-in flex justify-center md:justify-end pointer-events-none">
+      <div className={`pointer-events-auto flex items-center gap-3 px-4 sm:px-5 py-3.5 rounded-2xl border backdrop-blur-md max-w-md w-full md:w-auto ${getTypeStyles()}`}>
         {getIcon()}
-        <span className="text-sm font-semibold tracking-tight">{message}</span>
+        <span className="text-xs sm:text-sm font-semibold tracking-tight flex-1 break-words">{message}</span>
         <button 
           onClick={onClose}
-          className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-250 transition-colors ml-2 p-1 hover:bg-slate-200/40 dark:hover:bg-slate-800 rounded-lg cursor-pointer shrink-0"
+          className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors ml-1 p-1 hover:bg-slate-200/40 dark:hover:bg-slate-800 rounded-lg cursor-pointer shrink-0"
         >
           <X size={14} />
         </button>

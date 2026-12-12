@@ -118,8 +118,8 @@ export default function TransactionForm({ isOpen, onClose, onSubmit, transaction
   };
 
   return (
-    <div className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 backdrop-blur-md animate-fade-in ${styles.backdrop}`}>
-      <div className={`w-full max-w-lg max-h-[85vh] sm:max-h-[90vh] my-auto flex flex-col rounded-3xl overflow-hidden shadow-2xl border ${styles.panel} animate-modal`}>
+    <div className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-md animate-fade-in ${styles.backdrop}`}>
+      <div className={`w-full max-w-lg max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border ${styles.panel} animate-modal safe-bottom`}>
         {/* Header */}
         <div className={`flex items-center justify-between px-6 py-4 border-b ${styles.headerBg}`}>
           <h2 className={`text-lg font-bold tracking-tight ${styles.headerText}`}>
@@ -189,7 +189,7 @@ export default function TransactionForm({ isOpen, onClose, onSubmit, transaction
                   }`}
                 />
               </div>
-              {errors.amount && <p className="text-red-500 dark:text-red-450 text-xs mt-1.5 font-medium">{errors.amount}</p>}
+              {errors.amount && <p className="text-red-500 dark:text-red-400 text-xs mt-1.5 font-medium">{errors.amount}</p>}
             </div>
 
             {/* Date */}
@@ -238,7 +238,7 @@ export default function TransactionForm({ isOpen, onClose, onSubmit, transaction
                   }`}
                 />
               </div>
-              {errors.description && <p className="text-red-500 dark:text-red-455 text-xs mt-1.5 font-medium">{errors.description}</p>}
+              {errors.description && <p className="text-red-500 dark:text-red-400 text-xs mt-1.5 font-medium">{errors.description}</p>}
             </div>
 
           {/* Category */}
@@ -269,7 +269,7 @@ export default function TransactionForm({ isOpen, onClose, onSubmit, transaction
           {/* In Hand Cash Toggle */}
           <div className="flex items-center justify-between p-3.5 border rounded-xl bg-slate-50 dark:bg-slate-950/40 border-slate-200 dark:border-slate-800">
             <div className="flex flex-col gap-0.5">
-              <span className="text-xs font-bold text-slate-850 dark:text-slate-200">💵 Save as In Hand Cash</span>
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">💵 Save as In Hand Cash</span>
               <span className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">Record this transaction in physical cash-in-hand</span>
             </div>
             <button

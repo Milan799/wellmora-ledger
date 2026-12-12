@@ -50,11 +50,11 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
   const getStatusBadge = (status) => {
     switch (status) {
       case 'Completed':
-        return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-450 border-emerald-500/20';
+        return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
       case 'Pending':
-        return 'bg-amber-500/10 text-amber-600 dark:text-amber-450 border-amber-500/20';
+        return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20';
       case 'Failed':
-        return 'bg-rose-500/10 text-rose-655 dark:text-rose-455 border-rose-500/20';
+        return 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20';
       default:
         return 'bg-amber-500/10 text-amber-600';
     }
@@ -145,7 +145,7 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-slate-50 tracking-tight">Appliance Bank Ledger</h2>
         </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto sm:justify-end">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
           <button
             onClick={onRefresh}
             className="p-2 bg-slate-100/50 dark:bg-slate-900/50 hover:bg-slate-200/50 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-all active:scale-95 cursor-pointer shrink-0"
@@ -160,7 +160,7 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
 
           <button
             onClick={onAddClick}
-            className="flex-1 sm:flex-initial px-4 py-2 bg-violet-600 hover:bg-violet-500 active:scale-95 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 border border-violet-500/20 shadow-lg shadow-violet-500/10 cursor-pointer transition-all duration-200 whitespace-nowrap"
+            className="flex-1 sm:flex-initial px-4 py-2 wm-gradient-btn active:scale-95 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-200 whitespace-nowrap"
           >
             Add Transaction
           </button>
@@ -215,7 +215,7 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
             <div className={`p-2 rounded-lg ${
               netBalance >= 0 
                 ? 'bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' 
-                : 'bg-rose-500/10 dark:bg-rose-500/20 text-rose-600 dark:text-rose-455'
+                : 'bg-rose-500/10 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400'
             }`}>
               <Wallet size={14} />
             </div>
@@ -263,7 +263,7 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
                 <option value="Withdrawal" className="bg-white dark:bg-slate-900 text-rose-600 font-semibold">Withdrawal</option>
                 <option value="ATM Withdrawal" className="bg-white dark:bg-slate-900 text-amber-600 font-semibold">ATM Withdrawal</option>
               </select>
-              <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-450 dark:text-slate-500">
+              <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400 dark:text-slate-500">
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
               </div>
             </div>
@@ -282,7 +282,7 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
                 <option value="Pending" className="bg-white dark:bg-slate-900 text-amber-600 font-semibold">Pending</option>
                 <option value="Failed" className="bg-white dark:bg-slate-900 text-rose-600 font-semibold">Failed</option>
               </select>
-              <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-450 dark:text-slate-500">
+              <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400 dark:text-slate-500">
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
               </div>
             </div>
@@ -291,7 +291,7 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
           {hasActiveFilters && (
             <button
               onClick={handleClearFilters}
-              className="w-full md:w-auto px-4 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-750 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-650 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-200 active:scale-95 shrink-0"
+              className="w-full md:w-auto px-4 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-200 active:scale-95 shrink-0"
             >
               <RefreshCw size={12} />
               Reset
@@ -358,7 +358,7 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
         </div>
       ) : filtered.length === 0 ? (
         <div className="glass-panel rounded-xl p-10 text-center border border-slate-200 dark:border-slate-800 animate-fade-in">
-          <div className="mx-auto w-12 h-12 bg-slate-100/50 dark:bg-slate-900/50 rounded-xl flex items-center justify-center text-slate-450 dark:text-slate-550 border border-slate-200/50 dark:border-slate-800/50 mb-3">
+          <div className="mx-auto w-12 h-12 bg-slate-100/50 dark:bg-slate-900/50 rounded-xl flex items-center justify-center text-slate-400 dark:text-slate-500 border border-slate-200/50 dark:border-slate-800/50 mb-3">
             <CreditCard size={22} />
           </div>
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-50 mb-1">No bank records found</h3>
@@ -449,7 +449,7 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
                   <th className="px-4 py-3 text-center">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200/40 dark:divide-slate-800/40 text-xs text-slate-700 dark:text-slate-250">
+              <tbody className="divide-y divide-slate-200/40 dark:divide-slate-800/40 text-xs text-slate-700 dark:text-slate-200">
                 {paginatedFiltered.map((t, idx) => (
                   <tr 
                     key={t._id} 
@@ -465,7 +465,7 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
                     
                     <td className="px-4 py-3.5 whitespace-nowrap">
                       <div className="font-semibold text-slate-900 dark:text-slate-50 text-xs">{t.bankName}</div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-450 mt-0.5">A/C: {t.accountNumber}</div>
+                      <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">A/C: {t.accountNumber}</div>
                     </td>
                     
                     <td className="px-4 py-3.5 whitespace-nowrap">

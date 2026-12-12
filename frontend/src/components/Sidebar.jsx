@@ -1,22 +1,21 @@
 import React from 'react';
-import { 
-  BookOpen, 
-  Building2, 
-  Users2, 
-  X, 
-  BarChart3, 
-  Sun, 
-  Moon, 
-  LogOut, 
-  ShieldCheck, 
-  LayoutDashboard, 
-  Menu,
-  ChevronRight,
-  Sparkles,
+import {
+  BookOpen,
+  Building2,
+  Users2,
+  X,
+  BarChart3,
+  Sun,
+  Moon,
+  LogOut,
+  ShieldCheck,
+  LayoutDashboard,
   Package,
-  KeyRound
+  KeyRound,
+  Check
 } from 'lucide-react';
 import Logo from './Logo';
+import { COLOR_THEMES, getThemeConfig } from '../utils/themes';
 
 export default function Sidebar({
   activePage,
@@ -25,38 +24,181 @@ export default function Sidebar({
   onClose,
   theme,
   toggleTheme,
+  colorTheme = 'sunlit',
+  onSelectColorTheme,
   authUser,
   onOpenAuth,
   onOpenChangePassword,
   onLogout
 }) {
+  const activeCfg = getThemeConfig(colorTheme);
+
   const menuItems = [
-    { id: 'central', label: 'Main Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard, color: 'text-violet-500 bg-violet-500/10' },
-    { id: 'wholesale', label: 'Wholesale Purchases', shortLabel: 'Wholesale', icon: Package, color: 'text-amber-500 bg-amber-500/10' },
-    { id: 'ledger', label: 'Expenses & Cash', shortLabel: 'Expenses', icon: BookOpen, color: 'text-emerald-500 bg-emerald-500/10' },
-    { id: 'bank', label: 'Bank Accounts', shortLabel: 'Banks', icon: Building2, color: 'text-sky-500 bg-sky-500/10' },
-    { id: 'partner', label: 'Partner Investments', shortLabel: 'Partners', icon: Users2, color: 'text-indigo-500 bg-indigo-500/10' },
-    { id: 'summary', label: 'Financial Overview', shortLabel: 'Overview', icon: BarChart3, color: 'text-amber-500 bg-amber-500/10' }
+    { id: 'central', label: 'Main Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard },
+    { id: 'wholesale', label: 'Wholesale Purchases', shortLabel: 'Wholesale', icon: Package },
+    { id: 'ledger', label: 'Expenses & Cash', shortLabel: 'Expenses', icon: BookOpen },
+    { id: 'bank', label: 'Bank Accounts', shortLabel: 'Banks', icon: Building2 },
+    { id: 'partner', label: 'Partner Investments', shortLabel: 'Partners', icon: Users2 },
+    { id: 'summary', label: 'Financial Overview', shortLabel: 'Overview', icon: BarChart3 }
   ];
+
+  const renderThemeControls = () => (
+    <div className="p-3 rounded-2xl border space-y-2.5" style={{ backgroundColor: 'var(--wm-soft)', borderColor: 'var(--wm-border)' }}>
+      <div className="flex items-center justify-between">
+        <span className="text-[10px] font-black uppercase tracking-wider" style={{ color: 'var(--wm-muted)' }}>
+          Theme
+        </span>
+        <span className="text-[10px] font-extrabold truncate max-w-[120px]" style={{ color: 'var(--wm-accent)' }}>
+          {activeCfg.name}
+        </span>
+      </div>
+
+      {/* Gradient Theme Swatches */}
+      <div className="grid grid-cols-7 gap-1.5">
+        {COLOR_THEMES.map((item) => {
+          const isSelected = colorTheme === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelectColorTheme?.(item.id)}
+              title={`${item.name} (${item.desc})`}
+              className={`h-6 rounded-lg cursor-pointer transition-transform flex items-center justify-center ${
+                isSelected ? 'scale-110 shadow-sm' : 'opacity-80 hover:opacity-100'
+              }`}
+              style={{
+                backgroundImage: item.gradient,
+                outline: isSelected ? `2px solid ${item.accent}` : 'none',
+                outlineOffset: '1px'
+              }}
+            >
+              {isSelected && <Check size={11} className="text-white stroke-[3]" />}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Light / Dark Toggle */}
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl border" style={{ backgroundColor: 'var(--wm-surface)', borderColor: 'var(--wm-border)' }}>
+        <button
+          type="button"
+          onClick={(e) => theme !== 'light' && toggleTheme(e)}
+          className="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer"
+          style={
+            theme === 'light'
+              ? { backgroundImage: 'var(--wm-grad)', color: '#ffffff' }
+              : { color: 'var(--wm-muted)' }
+          }
+        >
+          <Sun size={13} />
+          Light
+        </button>
+        <button
+          type="button"
+          onClick={(e) => theme !== 'dark' && toggleTheme(e)}
+          className="flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all cursor-pointer"
+          style={
+            theme === 'dark'
+              ? { backgroundImage: 'var(--wm-grad)', color: '#ffffff' }
+              : { color: 'var(--wm-muted)' }
+          }
+        >
+          <Moon size={13} />
+          Dark
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderUserSection = (closeDrawerOnAction = false) => (
+    <div className="pt-3 border-t space-y-3 shrink-0" style={{ borderColor: 'var(--wm-border)' }}>
+      {authUser ? (
+        <div className="p-3 rounded-xl border space-y-2" style={{ backgroundColor: 'var(--wm-soft)', borderColor: 'var(--wm-border)' }}>
+          <div className="flex items-center gap-2.5">
+            <div
+              className="w-8 h-8 rounded-full text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm"
+              style={{ backgroundImage: 'var(--wm-grad)' }}
+            >
+              {(authUser.username || authUser.name || 'W').charAt(0).toUpperCase()}
+            </div>
+            <div className="overflow-hidden flex-1">
+              <div className="text-xs font-bold truncate" style={{ color: 'var(--wm-text)' }}>
+                {authUser.username || authUser.name}
+              </div>
+              <div className="text-[10px] truncate" style={{ color: 'var(--wm-muted)' }}>
+                Enterprise Administrator
+              </div>
+            </div>
+          </div>
+          <div className="flex gap-1.5">
+            {onOpenChangePassword && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenChangePassword();
+                  if (closeDrawerOnAction) onClose();
+                }}
+                className="flex-1 py-1.5 px-2.5 rounded-lg border text-[11px] font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                style={{ backgroundColor: 'var(--wm-surface)', borderColor: 'var(--wm-border)', color: 'var(--wm-text)' }}
+                title="Change Password"
+              >
+                <KeyRound size={12} />
+                Password
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                onLogout();
+                if (closeDrawerOnAction) onClose();
+              }}
+              className="flex-1 py-1.5 px-2.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <LogOut size={12} />
+              Sign Out
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            onOpenAuth();
+            if (closeDrawerOnAction) onClose();
+          }}
+          className="w-full py-2.5 px-4 wm-gradient-btn font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all"
+        >
+          <ShieldCheck size={16} />
+          Sign In / Register
+        </button>
+      )}
+
+      {renderThemeControls()}
+    </div>
+  );
 
   return (
     <>
-      {/* =========================================================
-          1. DESKTOP PC SIDEBAR (hidden md:flex)
-         ========================================================= */}
-      <aside className="hidden md:flex w-72 h-screen bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800/85 flex-col p-5 shrink-0 space-y-6">
+      {/* 1. DESKTOP PC SIDEBAR */}
+      <aside
+        className="hidden md:flex w-72 h-screen border-r flex-col p-5 shrink-0 space-y-5 transition-colors duration-300"
+        style={{ backgroundColor: 'var(--wm-surface)', borderColor: 'var(--wm-border)', color: 'var(--wm-text)' }}
+      >
         {/* Brand Logo */}
         <div className="flex items-center gap-3">
           <Logo size={32} />
           <div className="flex items-center gap-1.5">
-            <span className="text-base font-black text-slate-900 dark:text-slate-100 uppercase tracking-wider">Wellmora</span>
-            <span className="px-2 py-0.5 bg-violet-100 dark:bg-violet-950/40 text-[9px] font-bold text-violet-700 dark:text-violet-400 rounded-md tracking-wide uppercase">
+            <span className="text-base font-black uppercase tracking-wider">Wellmora</span>
+            <span
+              className="px-2 py-0.5 text-[9px] font-bold rounded-md tracking-wide uppercase"
+              style={{ backgroundColor: 'var(--wm-soft)', color: 'var(--wm-accent)' }}
+            >
               Enterprise
             </span>
           </div>
         </div>
 
-        {/* PC Navigation Items */}
+        {/* Navigation Items */}
         <nav className="space-y-1.5 flex-1 overflow-y-auto pr-1">
           {menuItems.map((item) => {
             const Icon = item.icon;
@@ -64,138 +206,68 @@ export default function Sidebar({
             return (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => setActivePage(item.id)}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer border-l-4 ${
+                className="w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer border-l-4"
+                style={
                   isActive
-                    ? 'border-violet-600 bg-violet-500/10 text-violet-700 dark:text-violet-400 shadow-[0_4px_12px_rgba(99,102,241,0.05)]'
-                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100/50 dark:hover:bg-slate-900/50 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
+                    ? {
+                        borderLeftColor: 'var(--wm-accent)',
+                        backgroundColor: 'var(--wm-soft)',
+                        color: 'var(--wm-accent)'
+                      }
+                    : {
+                        borderLeftColor: 'transparent',
+                        color: 'var(--wm-muted)'
+                      }
+                }
               >
-                <Icon size={16} className={isActive ? 'text-violet-600 dark:text-violet-400' : 'text-slate-400 dark:text-slate-500'} />
+                <Icon size={16} style={{ color: isActive ? 'var(--wm-accent)' : 'var(--wm-muted)' }} />
                 {item.label}
               </button>
             );
           })}
         </nav>
 
-
-
-        {/* PC User & Appearance Controls */}
-        <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/85 space-y-3 shrink-0">
-          {authUser ? (
-            <div className="p-3 bg-emerald-500/5 dark:bg-emerald-950/20 border border-emerald-500/20 rounded-xl space-y-2">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-emerald-500 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
-                  {(authUser.username || authUser.name || 'W').charAt(0).toUpperCase()}
-                </div>
-                <div className="overflow-hidden flex-1">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                    {authUser.username || authUser.name}
-                  </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                    Enterprise Administrator
-                  </div>
-                </div>
-              </div>
-              <div className="flex gap-1.5">
-                {onOpenChangePassword && (
-                  <button
-                    onClick={onOpenChangePassword}
-                    className="flex-1 py-1.5 px-2.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                    title="Change Password"
-                  >
-                    <KeyRound size={12} />
-                    Password
-                  </button>
-                )}
-                <button
-                  onClick={onLogout}
-                  className="flex-1 py-1.5 px-2.5 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <LogOut size={12} />
-                  Sign Out
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              onClick={onOpenAuth}
-              className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/15 cursor-pointer transition-all duration-200"
-            >
-              <ShieldCheck size={16} />
-              Sign In / Register
-            </button>
-          )}
-
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">Appearance</span>
-              <span className="text-[10px] font-extrabold text-violet-600 dark:text-violet-400 uppercase tracking-wider">
-                {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100/80 dark:bg-slate-950/40 rounded-xl border border-slate-200/50 dark:border-slate-800/40">
-              <button
-                onClick={(e) => theme !== 'light' && toggleTheme(e)}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
-                  theme === 'light'
-                    ? 'bg-white text-slate-900 shadow-sm border border-slate-200/30'
-                    : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-200'
-                }`}
-              >
-                <Sun size={14} className={theme === 'light' ? 'text-amber-500' : ''} />
-                Light
-              </button>
-              <button
-                onClick={(e) => theme !== 'dark' && toggleTheme(e)}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
-                  theme === 'dark'
-                    ? 'bg-slate-900 text-slate-100 shadow-sm border border-slate-800/50'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                }`}
-              >
-                <Moon size={14} className={theme === 'dark' ? 'text-violet-400' : ''} />
-                Dark
-              </button>
-            </div>
-          </div>
-        </div>
+        {renderUserSection(false)}
       </aside>
 
-      {/* =========================================================
-          2. MOBILE DRAWER OVERLAY & SIDE PANEL (md:hidden)
-         ========================================================= */}
+      {/* 2. MOBILE DRAWER OVERLAY & SIDE PANEL */}
       {isOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
-          {/* Backdrop */}
-          <div 
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity"
+          <div
+            className="fixed inset-0 bg-black/45 backdrop-blur-sm transition-opacity"
             onClick={onClose}
           />
 
-          {/* Drawer Sidebar */}
-          <aside className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800/85 flex flex-col p-5 space-y-6 shadow-2xl z-50 overflow-y-auto">
-            {/* Header with logo & close button */}
+          <aside
+            className="fixed inset-y-0 left-0 w-72 max-w-[86vw] border-r flex flex-col p-5 space-y-5 shadow-2xl z-50 overflow-y-auto safe-top safe-bottom"
+            style={{ backgroundColor: 'var(--wm-surface)', borderColor: 'var(--wm-border)', color: 'var(--wm-text)' }}
+          >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5">
                 <Logo size={28} />
                 <div className="flex items-center gap-1.5">
-                  <span className="text-base font-black text-slate-900 dark:text-slate-100 uppercase tracking-wider">Wellmora</span>
-                  <span className="px-2 py-0.5 bg-violet-100 dark:bg-violet-950/40 text-[9px] font-bold text-violet-700 dark:text-violet-400 rounded-md tracking-wide uppercase">
+                  <span className="text-base font-black uppercase tracking-wider">Wellmora</span>
+                  <span
+                    className="px-2 py-0.5 text-[9px] font-bold rounded-md tracking-wide uppercase"
+                    style={{ backgroundColor: 'var(--wm-soft)', color: 'var(--wm-accent)' }}
+                  >
                     Enterprise
                   </span>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={onClose}
-                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer"
+                className="p-1.5 rounded-lg cursor-pointer"
+                style={{ color: 'var(--wm-muted)' }}
                 title="Close Menu"
               >
                 <X size={20} />
               </button>
             </div>
 
-            {/* Mobile Nav Links */}
             <nav className="space-y-1.5 flex-1">
               {menuItems.map((item) => {
                 const Icon = item.icon;
@@ -203,112 +275,42 @@ export default function Sidebar({
                 return (
                   <button
                     key={`drawer_${item.id}`}
+                    type="button"
                     onClick={() => {
                       setActivePage(item.id);
                       onClose();
                     }}
-                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer border-l-4 ${
+                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer border-l-4"
+                    style={
                       isActive
-                        ? 'border-violet-600 bg-violet-500/10 text-violet-700 dark:text-violet-400 shadow-sm'
-                        : 'border-transparent text-slate-500 dark:text-slate-400 hover:bg-slate-100/50 dark:hover:bg-slate-900/50 hover:text-slate-900 dark:hover:text-slate-200'
-                    }`}
+                        ? {
+                            borderLeftColor: 'var(--wm-accent)',
+                            backgroundColor: 'var(--wm-soft)',
+                            color: 'var(--wm-accent)'
+                          }
+                        : {
+                            borderLeftColor: 'transparent',
+                            color: 'var(--wm-muted)'
+                          }
+                    }
                   >
-                    <Icon size={16} className={isActive ? 'text-violet-600 dark:text-violet-400' : 'text-slate-400 dark:text-slate-500'} />
+                    <Icon size={16} style={{ color: isActive ? 'var(--wm-accent)' : 'var(--wm-muted)' }} />
                     {item.label}
                   </button>
                 );
               })}
             </nav>
 
-
-
-            {/* Mobile User & Appearance Controls */}
-            <div className="pt-4 border-t border-slate-200/80 dark:border-slate-800/85 space-y-3 shrink-0">
-              {authUser ? (
-                <div className="p-3 bg-emerald-500/5 dark:bg-emerald-950/20 border border-emerald-500/20 rounded-xl space-y-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-emerald-500 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-sm">
-                      {(authUser.username || authUser.name || 'W').charAt(0).toUpperCase()}
-                    </div>
-                    <div className="overflow-hidden flex-1">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                        {authUser.username || authUser.name}
-                      </div>
-                      <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                        Enterprise Administrator
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex gap-1.5">
-                    {onOpenChangePassword && (
-                      <button
-                        onClick={() => { onOpenChangePassword(); onClose(); }}
-                        className="flex-1 py-1.5 px-2.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <KeyRound size={12} />
-                        Password
-                      </button>
-                    )}
-                    <button
-                      onClick={() => { onLogout(); onClose(); }}
-                      className="flex-1 py-1.5 px-2.5 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      <LogOut size={12} />
-                      Sign Out
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  onClick={() => { onOpenAuth(); onClose(); }}
-                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/15 cursor-pointer transition-all duration-200"
-                >
-                  <ShieldCheck size={16} />
-                  Sign In / Register
-                </button>
-              )}
-
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">Appearance</span>
-                  <span className="text-[10px] font-extrabold text-violet-600 dark:text-violet-400 uppercase tracking-wider">
-                    {theme === 'dark' ? 'Dark Mode' : 'Light Mode'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100/80 dark:bg-slate-950/40 rounded-xl border border-slate-200/50 dark:border-slate-800/40">
-                  <button
-                    onClick={(e) => theme !== 'light' && toggleTheme(e)}
-                    className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
-                      theme === 'light'
-                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200/30'
-                        : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Sun size={14} className={theme === 'light' ? 'text-amber-500' : ''} />
-                    Light
-                  </button>
-                  <button
-                    onClick={(e) => theme !== 'dark' && toggleTheme(e)}
-                    className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition-all duration-200 cursor-pointer ${
-                      theme === 'dark'
-                        ? 'bg-slate-900 text-slate-100 shadow-sm border border-slate-800/50'
-                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    <Moon size={14} className={theme === 'dark' ? 'text-violet-400' : ''} />
-                    Dark
-                  </button>
-                </div>
-              </div>
-            </div>
+            {renderUserSection(true)}
           </aside>
         </div>
       )}
 
-      {/* =========================================================
-          3. NATIVE MOBILE BOTTOM NAVIGATION BAR (md:hidden)
-         ========================================================= */}
-      <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-lg border-t border-slate-200/90 dark:border-slate-800/90 flex items-center justify-around py-2 px-1 md:hidden shadow-2xl">
+      {/* 3. NATIVE MOBILE BOTTOM NAVIGATION BAR */}
+      <div
+        className="fixed bottom-0 inset-x-0 z-40 backdrop-blur-lg border-t flex items-center justify-around pt-2 px-1 md:hidden shadow-2xl safe-bottom"
+        style={{ backgroundColor: 'var(--wm-surface)', borderColor: 'var(--wm-border)' }}
+      >
         {[
           { id: 'central', label: 'Home', icon: LayoutDashboard },
           { id: 'wholesale', label: 'Wholesale', icon: Package },
@@ -316,21 +318,24 @@ export default function Sidebar({
           { id: 'bank', label: 'Banks', icon: Building2 },
           { id: 'partner', label: 'Partners', icon: Users2 },
           { id: 'summary', label: 'Overview', icon: BarChart3 }
-        ].map(nav => {
+        ].map((nav) => {
           const Icon = nav.icon;
           const isActive = activePage === nav.id;
           return (
             <button
               key={`bottom_nav_${nav.id}`}
+              type="button"
               onClick={() => setActivePage(nav.id)}
-              className={`flex flex-col items-center justify-center py-1 px-1 rounded-xl transition-all cursor-pointer ${
-                isActive 
-                  ? 'text-violet-600 dark:text-violet-400 font-extrabold scale-105' 
-                  : 'text-slate-500 dark:text-slate-400 font-bold hover:text-slate-900 dark:hover:text-slate-100'
+              className={`flex flex-col items-center justify-center py-1 px-1.5 rounded-xl transition-all cursor-pointer min-w-0 ${
+                isActive ? 'font-extrabold scale-105' : 'font-bold opacity-75 hover:opacity-100'
               }`}
+              style={{
+                color: isActive ? 'var(--wm-accent)' : 'var(--wm-muted)',
+                backgroundColor: isActive ? 'var(--wm-soft)' : 'transparent'
+              }}
             >
-              <Icon size={19} className={isActive ? 'stroke-[2.5]' : 'stroke-[1.8]'} />
-              <span className="text-[10px] font-bold mt-0.5 tracking-tighter truncate max-w-[54px]">{nav.label}</span>
+              <Icon size={18} className={isActive ? 'stroke-[2.5]' : 'stroke-[1.8]'} />
+              <span className="text-[10px] font-bold mt-0.5 tracking-tight truncate max-w-[54px]">{nav.label}</span>
             </button>
           );
         })}

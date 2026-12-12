@@ -98,7 +98,7 @@ export default function InteractiveDonutChart({
           <span className="text-[8px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest truncate max-w-[85px]">
             {activeSlice ? activeSlice.label : centerLabel}
           </span>
-          <span className="text-xs font-black text-slate-850 dark:text-slate-100 tracking-tight mt-0.5">
+          <span className="text-xs font-black text-slate-800 dark:text-slate-100 tracking-tight mt-0.5">
             {activeSlice ? formatCurrency(activeSlice.value) : formatCurrency(total)}
           </span>
           <span className="text-[9px] font-extrabold text-violet-600 dark:text-violet-400 mt-0.5">
@@ -127,7 +127,7 @@ export default function InteractiveDonutChart({
                   className="w-2.5 h-2.5 rounded-full shrink-0" 
                   style={{ backgroundColor: slice.color }}
                 />
-                <span className="text-xs font-bold text-slate-750 dark:text-slate-350 truncate">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 truncate">
                   {slice.label}
                 </span>
               </div>

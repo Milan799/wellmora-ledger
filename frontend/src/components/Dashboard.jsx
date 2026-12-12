@@ -119,13 +119,13 @@ export default function Dashboard({ transactions }) {
 
       {/* Expense Turnover Ratio */}
       {totalFlow > 0 && (
-        <div className="md:col-span-3 glass-panel rounded-xl p-4.5 glow-indigo relative overflow-hidden transition-all duration-300">
-          <div className="flex items-center justify-between mb-2.5">
+        <div className="col-span-full glass-panel rounded-xl p-4.5 glow-indigo relative overflow-hidden transition-all duration-300">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
             <div className="flex items-center gap-1.5">
               <span className="text-slate-900 dark:text-slate-100 font-extrabold text-xs tracking-tight">Expense Turnover Ratio</span>
-              <span className="text-[9px] px-1.5 py-0.5 bg-indigo-500/10 dark:bg-indigo-500/25 text-indigo-650 dark:text-indigo-400 rounded border border-indigo-500/10 font-bold uppercase tracking-wider">Analytics</span>
+              <span className="text-[9px] px-1.5 py-0.5 bg-indigo-500/10 dark:bg-indigo-500/25 text-indigo-600 dark:text-indigo-400 rounded border border-indigo-500/10 font-bold uppercase tracking-wider">Analytics</span>
             </div>
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-450">
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
               {((totalDebit / totalFlow) * 100).toFixed(1)}% Debit / {((totalCredit / totalFlow) * 100).toFixed(1)}% Credit
             </span>
           </div>

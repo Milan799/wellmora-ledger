@@ -133,8 +133,8 @@ export default function PartnerForm({ isOpen, onClose, onSubmit, transaction = n
   };
 
   return (
-    <div className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 backdrop-blur-md animate-fade-in ${styles.backdrop}`}>
-      <div className={`w-full max-w-lg max-h-[85vh] sm:max-h-[90vh] my-auto flex flex-col rounded-3xl overflow-hidden shadow-2xl border ${styles.panel} animate-modal`}>
+    <div className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-md animate-fade-in ${styles.backdrop}`}>
+      <div className={`w-full max-w-lg max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border ${styles.panel} animate-modal safe-bottom`}>
         {/* Header */}
         <div className={`flex items-center justify-between px-6 py-4 border-b ${styles.headerBg}`}>
           <h2 className={`text-lg font-bold tracking-tight ${styles.headerText}`}>
@@ -260,7 +260,7 @@ export default function PartnerForm({ isOpen, onClose, onSubmit, transaction = n
                   }`}
                 />
               </div>
-              {errors.amount && <p className="text-red-500 dark:text-red-455 text-xs mt-1.5 font-medium">{errors.amount}</p>}
+              {errors.amount && <p className="text-red-500 dark:text-red-400 text-xs mt-1.5 font-medium">{errors.amount}</p>}
             </div>
           </div>
 
@@ -300,7 +300,7 @@ export default function PartnerForm({ isOpen, onClose, onSubmit, transaction = n
                   }`}
                 />
               </div>
-              {errors.description && <p className="text-red-500 dark:text-red-455 text-xs mt-1.5 font-medium">{errors.description}</p>}
+              {errors.description && <p className="text-red-500 dark:text-red-400 text-xs mt-1.5 font-medium">{errors.description}</p>}
             </div>
           </div>
 

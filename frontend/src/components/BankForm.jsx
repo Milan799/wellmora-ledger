@@ -105,8 +105,8 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
   };
 
   return (
-    <div className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 backdrop-blur-md animate-fade-in ${styles.backdrop}`}>
-      <div className={`w-full max-w-lg max-h-[85vh] sm:max-h-[90vh] my-auto flex flex-col rounded-3xl overflow-hidden shadow-2xl border ${styles.panel} animate-modal`}>
+    <div className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-md animate-fade-in ${styles.backdrop}`}>
+      <div className={`w-full max-w-lg max-h-[92dvh] sm:max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border ${styles.panel} animate-modal safe-bottom`}>
         {/* Header */}
         <div className={`flex items-center justify-between px-6 py-4 border-b ${styles.headerBg}`}>
           <h2 className={`text-lg font-bold tracking-tight ${styles.headerText}`}>
@@ -181,7 +181,7 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
                   <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <span>Sync to Cash-in-Hand (Cash Ledger)</span>
                     {formData.type === 'ATM Withdrawal' && (
-                      <span className="px-2 py-0.2 bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[9px] font-black rounded-md uppercase flex items-center gap-1">
+                      <span className="px-2 py-0.5 bg-amber-500/20 text-amber-600 dark:text-amber-400 text-[9px] font-black rounded-md uppercase flex items-center gap-1">
                         <Sparkles size={10} /> Auto-Sync
                       </span>
                     )}
@@ -230,7 +230,7 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
                   }`}
                 />
               </div>
-              {errors.bankName && <p className="text-red-500 dark:text-red-455 text-xs mt-1.5 font-medium">{errors.bankName}</p>}
+              {errors.bankName && <p className="text-red-500 dark:text-red-400 text-xs mt-1.5 font-medium">{errors.bankName}</p>}
             </div>
 
             {/* Account Number */}
@@ -251,7 +251,7 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
                   }`}
                 />
               </div>
-              {errors.accountNumber && <p className="text-red-500 dark:text-red-455 text-xs mt-1.5 font-medium">{errors.accountNumber}</p>}
+              {errors.accountNumber && <p className="text-red-500 dark:text-red-400 text-xs mt-1.5 font-medium">{errors.accountNumber}</p>}
             </div>
           </div>
 
@@ -276,7 +276,7 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
                   }`}
                 />
               </div>
-              {errors.amount && <p className="text-red-500 dark:text-red-455 text-xs mt-1.5 font-medium">{errors.amount}</p>}
+              {errors.amount && <p className="text-red-500 dark:text-red-400 text-xs mt-1.5 font-medium">{errors.amount}</p>}
             </div>
 
             {/* Date */}

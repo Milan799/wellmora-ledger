@@ -350,7 +350,7 @@ export default function FinancialSummary({
       {/* Combined Positions Hero Card */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 glass-panel rounded-2xl p-6 glow-violet relative overflow-hidden flex flex-col justify-between min-h-[160px]">
-          <div className="absolute top-0 right-0 w-36 h-36 bg-gradient-to-br from-violet-650/10 to-indigo-650/10 rounded-full blur-2xl -mr-6 -mt-6"></div>
+          <div className="absolute top-0 right-0 w-36 h-36 bg-gradient-to-br from-violet-500/10 to-indigo-500/10 rounded-full blur-2xl -mr-6 -mt-6"></div>
           <div className="flex items-center justify-between z-10">
             <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Money Available</span>
             <span className="px-2 py-0.5 bg-violet-500/10 dark:bg-violet-950/45 text-[9px] font-bold text-violet-600 dark:text-violet-400 rounded-md tracking-wide uppercase border border-violet-500/10">
@@ -358,14 +358,14 @@ export default function FinancialSummary({
             </span>
           </div>
           <div className="my-4 z-10">
-            <h1 className={`text-3xl sm:text-4xl font-black tracking-tight ${totalNetLiquidAssets >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-450'}`}>
+            <h1 className={`text-3xl sm:text-4xl font-black tracking-tight ${totalNetLiquidAssets >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
               {formatCurrency(totalNetLiquidAssets)}
             </h1>
-            <p className="text-slate-450 dark:text-slate-400 text-[10.5px] mt-1 font-medium">
+            <p className="text-slate-500 dark:text-slate-400 text-[10.5px] mt-1 font-medium">
               In-Hand Cash ({formatCurrency(inHandCashNet)}) + Bank Balance ({formatCurrency(bankNet)}).
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider border-t border-slate-200/50 dark:border-slate-800/50 pt-3 z-10">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider border-t border-slate-200/50 dark:border-slate-800/50 pt-3 z-10">
             <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Cash: {formatCurrency(inHandCashNet)}</span>
             <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span> Bank: {formatCurrency(bankNet)}</span>
             <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Payables: {formatCurrency(wholesalePendingPayable)}</span>
@@ -380,14 +380,14 @@ export default function FinancialSummary({
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="p-1.5 bg-emerald-500/10 dark:bg-emerald-500/20 rounded-lg text-emerald-600 dark:text-emerald-400"><TrendingUp size={14} /></div>
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-450">Money In</span>
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">Money In</span>
               </div>
               <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">{formatCurrency(totalCombinedInflows)}</span>
             </div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 bg-rose-500/10 dark:bg-rose-500/20 rounded-lg text-rose-600 dark:text-rose-450"><TrendingDown size={14} /></div>
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-450">Money Out</span>
+                <div className="p-1.5 bg-rose-500/10 dark:bg-rose-500/20 rounded-lg text-rose-600 dark:text-rose-400"><TrendingDown size={14} /></div>
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-400">Money Out</span>
               </div>
               <span className="text-xs font-bold text-rose-600 dark:text-rose-400">{formatCurrency(totalCombinedOutflows)}</span>
             </div>
@@ -407,7 +407,7 @@ export default function FinancialSummary({
             <div className="p-1.5 bg-indigo-500/10 rounded-lg text-indigo-600 dark:text-indigo-400"><Wallet size={14} /></div>
           </div>
           <h3 className="text-lg font-black text-slate-900 dark:text-slate-50">{formatCurrency(ledgerNet)}</h3>
-          <div className="flex items-center justify-between mt-2.5 text-[9.5px] font-semibold text-slate-500 dark:text-slate-450">
+          <div className="flex items-center justify-between mt-2.5 text-[9.5px] font-semibold text-slate-500 dark:text-slate-400">
             <span>Inflows: {formatCurrency(ledgerInflow)}</span>
             <span>Outflows: {formatCurrency(ledgerOutflow)}</span>
           </div>
@@ -420,7 +420,7 @@ export default function FinancialSummary({
             <div className="p-1.5 bg-sky-500/10 rounded-lg text-sky-600 dark:text-sky-400"><Building2 size={14} /></div>
           </div>
           <h3 className="text-lg font-black text-slate-900 dark:text-slate-50">{formatCurrency(bankNet)}</h3>
-          <div className="flex items-center justify-between mt-2.5 text-[9.5px] font-semibold text-slate-500 dark:text-slate-450">
+          <div className="flex items-center justify-between mt-2.5 text-[9.5px] font-semibold text-slate-500 dark:text-slate-400">
             <span>Deposits: {formatCurrency(bankDeposits)}</span>
             <span>Withdrawals: {formatCurrency(bankWithdrawals)}</span>
           </div>
@@ -433,7 +433,7 @@ export default function FinancialSummary({
             <div className="p-1.5 bg-violet-500/10 rounded-lg text-violet-600 dark:text-violet-400"><Users2 size={14} /></div>
           </div>
           <h3 className="text-lg font-black text-slate-900 dark:text-slate-50">{formatCurrency(partnerNet)}</h3>
-          <div className="flex items-center justify-between mt-2.5 text-[9.5px] font-semibold text-slate-500 dark:text-slate-450">
+          <div className="flex items-center justify-between mt-2.5 text-[9.5px] font-semibold text-slate-500 dark:text-slate-400">
             <span>Contributions: {formatCurrency(partnerContribution)}</span>
             <span>Withdrawn: {formatCurrency(partnerWithdrawal)}</span>
           </div>
@@ -460,13 +460,13 @@ export default function FinancialSummary({
                   <th className="py-2 text-right">Net Equity</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-900/50 font-medium text-slate-750 dark:text-slate-300">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-900/50 font-medium text-slate-700 dark:text-slate-300">
                 {partnerBreakdown.map((row) => (
                   <tr key={row.name} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/20">
                     <td className="py-2.5 font-bold text-slate-900 dark:text-slate-100">{row.name}</td>
-                    <td className="py-2.5 text-right text-emerald-600 dark:text-emerald-450">{formatCurrency(row.contributions)}</td>
-                    <td className="py-2.5 text-right text-rose-500 dark:text-rose-450">{formatCurrency(row.withdrawals)}</td>
-                    <td className={`py-2.5 text-right font-black ${row.net >= 0 ? 'text-indigo-650 dark:text-indigo-400' : 'text-rose-600 dark:text-rose-450'}`}>
+                    <td className="py-2.5 text-right text-emerald-600 dark:text-emerald-400">{formatCurrency(row.contributions)}</td>
+                    <td className="py-2.5 text-right text-rose-500 dark:text-rose-400">{formatCurrency(row.withdrawals)}</td>
+                    <td className={`py-2.5 text-right font-black ${row.net >= 0 ? 'text-indigo-600 dark:text-indigo-400' : 'text-rose-600 dark:text-rose-400'}`}>
                       {formatCurrency(row.net)}
                     </td>
                   </tr>
@@ -506,11 +506,11 @@ export default function FinancialSummary({
                     <th className="py-2 text-right">Net Balance</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-900/50 font-medium text-slate-750 dark:text-slate-300">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-900/50 font-medium text-slate-700 dark:text-slate-300">
                   {bankAccountsList.map((row) => (
                     <tr key={row.name} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/20">
                       <td className="py-2.5 font-bold text-slate-900 dark:text-slate-100">{row.name}</td>
-                      <td className="py-2.5 text-right text-emerald-600 dark:text-emerald-450">{formatCurrency(row.deposits)}</td>
+                      <td className="py-2.5 text-right text-emerald-600 dark:text-emerald-400">{formatCurrency(row.deposits)}</td>
                       <td className="py-2.5 text-right text-slate-500 dark:text-slate-400">{formatCurrency(row.withdrawals)}</td>
                       <td className={`py-2.5 text-right font-black ${row.net >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
                         {formatCurrency(row.net)}
@@ -625,10 +625,10 @@ export default function FinancialSummary({
                       {formatCurrency(item.amount)} ({item.percentage.toFixed(1)}%)
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-slate-150 dark:bg-slate-900 rounded-full overflow-hidden">
+                  <div className="w-full h-2 bg-slate-200 dark:bg-slate-900 rounded-full overflow-hidden">
                     <div 
-                      style={{ width: `${item.percentage}%` }} 
-                      className="h-full bg-gradient-to-r from-violet-650 to-indigo-500 rounded-full transition-all duration-1000 ease-out" 
+                      style={{ width: `${item.percentage}%`, backgroundImage: 'var(--wm-grad)' }} 
+                      className="h-full rounded-full transition-all duration-1000 ease-out" 
                     />
                   </div>
                 </div>

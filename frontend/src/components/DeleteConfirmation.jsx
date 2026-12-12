@@ -68,8 +68,8 @@ export default function DeleteConfirmation({ isOpen, onClose, onConfirm, transac
   const details = getTransactionDetails();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-slate-950/50 dark:bg-slate-955/80 backdrop-blur-md animate-fade-in">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl overflow-hidden shadow-[0_24px_60px_-15px_rgba(0,0,0,0.3)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.6)] animate-modal relative max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/50 dark:bg-slate-950/80 backdrop-blur-md animate-fade-in">
+      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-[0_24px_60px_-15px_rgba(0,0,0,0.3)] dark:shadow-[0_24px_60px_-15px_rgba(0,0,0,0.6)] animate-modal relative max-h-[90dvh] overflow-y-auto safe-bottom">
         
         {/* Header Close button */}
         <button 
@@ -106,19 +106,19 @@ export default function DeleteConfirmation({ isOpen, onClose, onConfirm, transac
             <div className="space-y-2">
               {/* Description */}
               <div className="flex justify-between items-start gap-4">
-                <span className="text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider mt-0.5 shrink-0">Description</span>
+                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mt-0.5 shrink-0">Description</span>
                 <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 text-right break-words max-w-[200px]">{details.description}</span>
               </div>
  
               {/* Source (Category, Partner, or Bank Name) */}
               <div className="flex justify-between items-center gap-4">
-                <span className="text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider shrink-0">{details.sourceLabel}</span>
+                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider shrink-0">{details.sourceLabel}</span>
                 <span className="text-xs font-bold text-slate-900 dark:text-slate-50 text-right truncate max-w-[200px]">{details.sourceValue}</span>
               </div>
  
               {/* Flow Type */}
               <div className="flex justify-between items-center gap-4">
-                <span className="text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider">Type</span>
+                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Type</span>
                 <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border ${
                   details.flowType === 'Credit' || details.flowType === 'Deposit' || details.flowType === 'Capital Contribution'
                     ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
@@ -131,7 +131,7 @@ export default function DeleteConfirmation({ isOpen, onClose, onConfirm, transac
               {/* Optional Status (Bank Transactions) */}
               {details.status && (
                 <div className="flex justify-between items-center gap-4">
-                  <span className="text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider">Status</span>
+                  <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Status</span>
                   <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold border ${
                     details.status === 'Completed'
                       ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
@@ -160,14 +160,14 @@ export default function DeleteConfirmation({ isOpen, onClose, onConfirm, transac
             <button
               type="button"
               onClick={onClose}
-              className="w-full py-2.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 bg-slate-100 dark:bg-slate-850 hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-xl transition-all duration-200 cursor-pointer active:scale-95 text-center"
+              className="w-full py-2.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/60 dark:hover:bg-slate-700 rounded-xl transition-all duration-200 cursor-pointer active:scale-95 text-center"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={onConfirm}
-              className="w-full py-2.5 px-4 text-xs font-bold text-white bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 shadow-md shadow-rose-500/10 dark:shadow-rose-900/25 border border-rose-500/20 hover:border-rose-450/30 rounded-xl transition-all duration-200 cursor-pointer active:scale-95 text-center"
+              className="w-full py-2.5 px-4 text-xs font-bold text-white bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 shadow-md shadow-rose-500/10 dark:shadow-rose-900/25 border border-rose-500/20 hover:border-rose-400/30 rounded-xl transition-all duration-200 cursor-pointer active:scale-95 text-center"
             >
               Delete Record
             </button>

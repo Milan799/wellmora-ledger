@@ -479,7 +479,7 @@ export default function CentralDashboard({
               </span>
             </div>
             <h4 className={`text-xl sm:text-2xl font-black tracking-tight ${
-              periodFlows.periodNet >= 0 ? 'text-indigo-650 dark:text-indigo-400' : 'text-rose-600 dark:text-rose-400'
+              periodFlows.periodNet >= 0 ? 'text-indigo-600 dark:text-indigo-400' : 'text-rose-600 dark:text-rose-400'
             }`}>
               {periodFlows.periodNet >= 0 ? '+' : ''}{formatCurrency(periodFlows.periodNet)}
             </h4>
@@ -757,7 +757,7 @@ export default function CentralDashboard({
                     <th className="px-4 py-3.5 text-center">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200/40 dark:divide-slate-800/40 text-xs text-slate-700 dark:text-slate-250">
+                <tbody className="divide-y divide-slate-200/40 dark:divide-slate-800/40 text-xs text-slate-700 dark:text-slate-200">
                   {paginatedFilteredTransactions.map((t) => (
                     <tr 
                       key={`${t.sourceModule}_${t._id}`} 
@@ -783,7 +783,7 @@ export default function CentralDashboard({
                         )}
                       </td>
 
-                      <td className="px-4 py-3.5 whitespace-nowrap font-medium text-slate-600 dark:text-slate-350 text-xs">
+                      <td className="px-4 py-3.5 whitespace-nowrap font-medium text-slate-600 dark:text-slate-300 text-xs">
                         {t.entityInfo}
                       </td>
 

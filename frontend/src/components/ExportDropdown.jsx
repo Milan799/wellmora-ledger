@@ -43,7 +43,7 @@ export default function ExportDropdown({ onExport }) {
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="px-4 py-2 bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 rounded-xl text-violet-650 dark:text-violet-400 hover:text-violet-750 dark:hover:text-violet-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all duration-200"
+          className="px-3.5 py-2 bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 rounded-xl text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all duration-200 whitespace-nowrap"
         >
           <Download size={14} />
           Export Excel
@@ -51,7 +51,7 @@ export default function ExportDropdown({ onExport }) {
         </button>
 
         {isOpen && (
-          <div className="absolute right-0 mt-2 w-48 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-xl z-20 animate-fade-in py-1">
+          <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-48 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-xl z-30 animate-fade-in py-1">
             <button
               onClick={() => handleSelect('monthly')}
               className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors"
@@ -89,11 +89,11 @@ export default function ExportDropdown({ onExport }) {
 
       {/* Custom Date Range Picker Modal */}
       {isCustomModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 dark:bg-slate-955/70 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-sm rounded-2xl overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-modal">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-55 dark:bg-slate-850">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/50 dark:bg-slate-950/75 backdrop-blur-sm animate-fade-in">
+          <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-modal safe-bottom">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
               <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <Calendar size={16} className="text-violet-650 dark:text-violet-400" />
+                <Calendar size={16} className="text-violet-600 dark:text-violet-400" />
                 Custom Date Export
               </h2>
               <button 
@@ -122,7 +122,7 @@ export default function ExportDropdown({ onExport }) {
                   type="date"
                   value={endDate}
                   onChange={(e) => setEndDate(e.target.value)}
-                  className="block w-full px-3 py-2 bg-slate-50 dark:bg-slate-955 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-violet-500/10 focus:border-violet-500/40"
+                  className="block w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-violet-500/10 focus:border-violet-500/40"
                   required
                 />
               </div>
@@ -131,7 +131,7 @@ export default function ExportDropdown({ onExport }) {
                 <button
                   type="button"
                   onClick={() => setIsCustomModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-850 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>

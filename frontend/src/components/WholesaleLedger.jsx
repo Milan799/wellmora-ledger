@@ -312,11 +312,11 @@ export default function WholesaleLedger({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end">
           {onRefresh && (
             <button
               onClick={onRefresh}
-              className="p-2 bg-slate-100/80 dark:bg-slate-900/80 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-400 transition-all active:scale-95 cursor-pointer shadow-sm"
+              className="p-2 bg-slate-100/80 dark:bg-slate-900/80 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-600 dark:text-slate-400 transition-all active:scale-95 cursor-pointer shadow-sm shrink-0"
               title="Refresh live wholesale records"
             >
               <RefreshCw size={15} className={loading ? 'animate-spin text-amber-500' : ''} />
@@ -327,7 +327,7 @@ export default function WholesaleLedger({
 
           <button
             onClick={onAddClick}
-            className="flex-1 sm:flex-initial px-4 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 active:scale-95 text-white font-black text-xs rounded-xl shadow-lg shadow-amber-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="flex-1 sm:flex-initial px-4 py-2.5 wm-gradient-btn active:scale-95 font-black text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <Plus size={16} />
             <span>Buy Goods / Add Purchase</span>
@@ -360,7 +360,7 @@ export default function WholesaleLedger({
               {metrics.totalQuantity} Units
             </span>
           </div>
-          <h3 className="text-2xl font-black text-indigo-650 dark:text-indigo-400 tracking-tight">
+          <h3 className="text-2xl font-black text-indigo-600 dark:text-indigo-400 tracking-tight">
             {formatCurrency(metrics.totalPurchased)}
           </h3>
           <p className="text-slate-400 dark:text-slate-500 text-[10px] mt-1 font-medium">
