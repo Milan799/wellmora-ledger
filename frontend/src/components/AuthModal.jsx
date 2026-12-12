@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Lock, User, Eye, EyeOff, ShieldCheck, ArrowRight, Loader2 } from 'lucide-react';
+import { Lock, User, Eye, EyeOff, ShieldCheck, ArrowRight, Loader2, Palette } from 'lucide-react';
 
-export default function AuthModal({ isOpen, onClose, onAuthSuccess, apiBaseUrl }) {
+export default function AuthModal({ isOpen, onClose, onAuthSuccess, apiBaseUrl, onOpenTheme }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -52,7 +52,23 @@ export default function AuthModal({ isOpen, onClose, onAuthSuccess, apiBaseUrl }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+      <div
+        className="relative w-full max-w-md border rounded-2xl shadow-2xl overflow-hidden"
+        style={{ backgroundColor: 'var(--wm-surface)', borderColor: 'var(--wm-border)', color: 'var(--wm-text)' }}
+      >
+        {onOpenTheme && (
+          <button
+            type="button"
+            onClick={onOpenTheme}
+            className="absolute top-3.5 right-3.5 z-10 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 shadow-sm"
+            style={{ backgroundColor: 'var(--wm-soft)', borderColor: 'var(--wm-accent)', color: 'var(--wm-text)' }}
+            title="Change Theme & Colors"
+          >
+            <span className="w-3 h-3 rounded-full shrink-0 ring-1 ring-black/10" style={{ backgroundImage: 'var(--wm-grad)' }} />
+            <Palette size={13} style={{ color: 'var(--wm-accent)' }} />
+            <span>Theme</span>
+          </button>
+        )}
         {/* Header decoration */}
         <div className="px-8 pt-8 pb-6 text-center bg-gradient-to-b from-emerald-50 to-transparent dark:from-emerald-950/20 dark:to-transparent">
           <div className="inline-flex items-center justify-center w-14 h-14 mb-4 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 ring-1 ring-emerald-500/20">

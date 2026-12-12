@@ -1833,12 +1833,14 @@ export default function App() {
           <button
             type="button"
             onClick={() => setIsThemeSheetOpen(true)}
-            className="px-2.5 py-1.5 rounded-xl cursor-pointer transition-all active:scale-95 flex items-center gap-1.5 border text-[11px] font-bold"
-            style={{ backgroundColor: 'var(--wm-soft)', borderColor: 'var(--wm-border)', color: 'var(--wm-text)' }}
+            className="px-2.5 py-1.5 rounded-xl cursor-pointer transition-all active:scale-95 flex items-center gap-1.5 border text-[11px] font-bold shadow-sm"
+            style={{ backgroundColor: 'var(--wm-soft)', borderColor: 'var(--wm-accent)', color: 'var(--wm-text)' }}
             title="Select Warm Theme & Mode"
+            aria-label="Open Theme Selector"
           >
-            <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundImage: 'var(--wm-grad)' }} />
+            <span className="w-3 h-3 rounded-full shrink-0 ring-1 ring-black/10" style={{ backgroundImage: 'var(--wm-grad)' }} />
             <Palette size={13} style={{ color: 'var(--wm-accent)' }} />
+            <span>Theme</span>
           </button>
 
           {!authUser && (
@@ -2144,6 +2146,7 @@ export default function App() {
         onClose={() => setIsAuthModalOpen(false)}
         onAuthSuccess={handleAuthSuccess}
         apiBaseUrl={API_BASE_URL}
+        onOpenTheme={() => setIsThemeSheetOpen(true)}
       />
 
       {/* Change Password Modal */}
