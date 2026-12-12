@@ -28,6 +28,7 @@ import ChangePasswordModal from './components/ChangePasswordModal';
 import ThemeSelectorSheet from './components/ThemeSelectorSheet';
 import {
   DEFAULT_COLOR_THEME,
+  getThemeConfig,
   applyColorThemeToDocument
 } from './utils/themes';
 import {
@@ -144,7 +145,7 @@ export default function App() {
     setAuthUser(user);
     setAuthToken(token);
     setIsAuthModalOpen(false);
-    triggerNotification(`Welcome back, ${user.name || user.username}!`, 'success');
+    triggerNotification(`Welcome back, ${user.name || user.username}! You are signed in.`, 'success', 'Signed In');
   };
 
   const handleLogout = () => {
@@ -161,7 +162,7 @@ export default function App() {
     setPartnerTransactions([]);
     setWholesalePurchases([]);
     setIsAuthModalOpen(true);
-    triggerNotification('You have been signed out.', 'info');
+    triggerNotification('You have been signed out securely.', 'info', 'Signed Out');
   };
 
   // Theme State (Default to Warm Light if not previously set)
@@ -187,14 +188,26 @@ export default function App() {
     applyColorThemeToDocument(colorTheme, theme);
   }, [theme, colorTheme]);
 
+  const handleSelectColorTheme = (nextThemeId) => {
+    if (nextThemeId === colorTheme) return;
+    setColorTheme(nextThemeId);
+    const cfg = getThemeConfig(nextThemeId);
+    triggerNotification(`${cfg.name} (${cfg.desc}) applied.`, 'theme', 'Theme Changed');
+  };
+
   // Smooth, lag-free theme toggle using View Transitions API
   const toggleTheme = (event) => {
+    const nextTheme = theme === 'light' ? 'dark' : 'light';
+    const nextLabel = nextTheme === 'dark' ? 'Dark' : 'Light';
+    const activePalette = getThemeConfig(colorTheme);
+
     // Check if transition support is available or if user prefers reduced motion
     if (
       !document.startViewTransition ||
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ) {
-      setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
+      setTheme(nextTheme);
+      triggerNotification(`Switched to ${nextLabel} Mode (${activePalette.name}).`, 'theme', 'Display Mode Changed');
       return;
     }
 
@@ -216,7 +229,6 @@ export default function App() {
 
     const transition = document.startViewTransition(() => {
       flushSync(() => {
-        const nextTheme = theme === 'light' ? 'dark' : 'light';
         setTheme(nextTheme);
         if (nextTheme === 'dark') {
           root.classList.add('dark');
@@ -230,6 +242,8 @@ export default function App() {
       // Remove temporary class so transitions are re-enabled
       root.classList.remove('no-transitions');
     });
+
+    triggerNotification(`Switched to ${nextLabel} Mode (${activePalette.name}).`, 'theme', 'Display Mode Changed');
   };
 
   useEffect(() => {
@@ -345,9 +359,9 @@ export default function App() {
       } catch (e) {}
     }
 
-    triggerNotification('Clearing cache and loading live database records...', 'info');
+    triggerNotification('Refreshing live records from the server...', 'info', 'Syncing Data');
     await refreshAllData(false);
-    triggerNotification('Database re-synced successfully!', 'success');
+    triggerNotification('All financial records are now up to date.', 'success', 'Sync Complete');
   };
 
   // Fetch all modules on mount & run real-time auto-sync polling + focus/visibility listeners
@@ -411,8 +425,13 @@ export default function App() {
     }
   }, [authUser, authToken]);
 
-  const triggerNotification = (message, type = 'success') => {
-    setNotification({ message, type });
+  const triggerNotification = (message, type = 'success', title = '') => {
+    setNotification({
+      id: Date.now() + Math.random(),
+      message,
+      type,
+      title
+    });
   };
 
   const queueSyncOperation = (action, type, data) => {
@@ -461,7 +480,7 @@ export default function App() {
           if (response.status === 401) {
             console.warn("Session expired during offline sync.");
             handleLogout();
-            triggerNotification('Session expired. Please log in again to sync changes.', 'error');
+            triggerNotification('Your session expired. Please sign in again to sync changes.', 'error', 'Session Expired');
             return;
           }
 
@@ -568,7 +587,7 @@ export default function App() {
 
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
 
@@ -593,7 +612,7 @@ export default function App() {
 
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
 
@@ -626,7 +645,7 @@ export default function App() {
       const response = await fetchWithTimeout(`${API_BASE_URL}/transactions`);
       if (response.status === 401) {
         handleLogout();
-        triggerNotification('Session expired. Please log in again.', 'error');
+        triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
         return;
       }
       if (!response.ok) throw new Error('Failed to fetch transactions');
@@ -669,7 +688,7 @@ export default function App() {
           });
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
           if (!response.ok) {
@@ -683,7 +702,7 @@ export default function App() {
             safeSetLocalStorage('cached_transactions', newL);
             return newL;
           });
-          triggerNotification('Ledger entry updated successfully in MongoDB!', 'success');
+          triggerNotification('Cash ledger entry updated.', 'success', 'Entry Updated');
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             console.warn('Network submit failed, queuing offline:', err);
@@ -694,7 +713,7 @@ export default function App() {
               return newL;
             });
             queueSyncOperation('EDIT', 'ledger', updatedLocally);
-            triggerNotification('Saved locally offline. Will sync to MongoDB when connected.', 'info');
+            triggerNotification('Saved offline — changes will sync automatically when connected.', 'info', 'Saved Offline');
           } else {
             throw err;
           }
@@ -707,7 +726,7 @@ export default function App() {
           });
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
           if (!response.ok) {
@@ -721,7 +740,7 @@ export default function App() {
             safeSetLocalStorage('cached_transactions', newL);
             return newL;
           });
-          triggerNotification('Ledger entry saved directly to MongoDB!', 'success');
+          triggerNotification('New cash ledger entry added.', 'success', 'Entry Saved');
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             console.warn('Network submit failed, queuing offline:', err);
@@ -732,7 +751,7 @@ export default function App() {
               return newL;
             });
             queueSyncOperation('ADD', 'ledger', localNew);
-            triggerNotification('Saved locally offline. Will sync to MongoDB when connected.', 'info');
+            triggerNotification('Saved offline — changes will sync automatically when connected.', 'info', 'Saved Offline');
           } else {
             throw err;
           }
@@ -753,7 +772,7 @@ export default function App() {
     );
 
     if (toExport.length === 0) {
-      triggerNotification('No ledger records found in the specified range.', 'info');
+      triggerNotification('No cash ledger entries match the selected date range.', 'info', 'No Records Found');
       return;
     }
 
@@ -787,7 +806,7 @@ export default function App() {
       const response = await fetchWithTimeout(`${API_BASE_URL}/bank-transactions`);
       if (response.status === 401) {
         handleLogout();
-        triggerNotification('Session expired. Please log in again.', 'error');
+        triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
         return;
       }
       if (!response.ok) throw new Error('Failed to fetch bank transactions');
@@ -851,7 +870,7 @@ export default function App() {
           });
           if (txRes.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
           if (txRes.ok) {
@@ -891,7 +910,7 @@ export default function App() {
           });
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
           if (!response.ok) {
@@ -908,7 +927,7 @@ export default function App() {
           if (editingBankTransaction.linkedCashTransactionId) {
             fetchTransactions();
           }
-          triggerNotification('Bank record updated successfully in MongoDB!', 'success');
+          triggerNotification('Bank entry updated.', 'success', 'Bank Updated');
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             console.warn('Network bank submit failed, queuing offline:', err);
@@ -919,7 +938,7 @@ export default function App() {
               return newL;
             });
             queueSyncOperation('EDIT', 'bank', updatedLocally);
-            triggerNotification('Saved locally offline. Will sync to MongoDB when connected.', 'info');
+            triggerNotification('Saved offline — changes will sync automatically when connected.', 'info', 'Saved Offline');
           } else {
             throw err;
           }
@@ -932,7 +951,7 @@ export default function App() {
           });
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
           if (!response.ok) {
@@ -947,9 +966,9 @@ export default function App() {
             return newL;
           });
           if (shouldSyncCash) {
-            triggerNotification(`Bank entry saved & ₹${formData.amount} synced to Cash Ledger!`, 'success');
+            triggerNotification(`Bank entry saved and ₹${Number(formData.amount || 0).toLocaleString('en-IN')} synced to Cash Ledger.`, 'success', 'Bank & Cash Synced');
           } else {
-            triggerNotification('Bank record saved directly to MongoDB!', 'success');
+            triggerNotification('New bank entry recorded.', 'success', 'Bank Saved');
           }
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
@@ -961,7 +980,7 @@ export default function App() {
               return newL;
             });
             queueSyncOperation('ADD', 'bank', localNew);
-            triggerNotification('Saved locally offline. Will sync to MongoDB when connected.', 'info');
+            triggerNotification('Saved offline — changes will sync automatically when connected.', 'info', 'Saved Offline');
           } else {
             throw err;
           }
@@ -988,7 +1007,7 @@ export default function App() {
       const response = await fetchWithTimeout(`${API_BASE_URL}/partner-flows`);
       if (response.status === 401) {
         handleLogout();
-        triggerNotification('Session expired. Please log in again.', 'error');
+        triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
         return;
       }
       if (!response.ok) throw new Error('Failed to fetch partner transactions');
@@ -1030,7 +1049,7 @@ export default function App() {
           });
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
           if (!response.ok) {
@@ -1044,7 +1063,7 @@ export default function App() {
             safeSetLocalStorage('cached_partnerTransactions', newL);
             return newL;
           });
-          triggerNotification('Partner flow updated successfully in MongoDB!', 'success');
+          triggerNotification('Partner transaction updated.', 'success', 'Partner Updated');
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             console.warn('Network partner submit failed, queuing offline:', err);
@@ -1055,7 +1074,7 @@ export default function App() {
               return newL;
             });
             queueSyncOperation('EDIT', 'partner', updatedLocally);
-            triggerNotification('Saved locally offline. Will sync to MongoDB when connected.', 'info');
+            triggerNotification('Saved offline — changes will sync automatically when connected.', 'info', 'Saved Offline');
           } else {
             throw err;
           }
@@ -1068,7 +1087,7 @@ export default function App() {
           });
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
           if (!response.ok) {
@@ -1082,7 +1101,7 @@ export default function App() {
             safeSetLocalStorage('cached_partnerTransactions', newL);
             return newL;
           });
-          triggerNotification('Partner flow saved directly to MongoDB!', 'success');
+          triggerNotification('New partner transaction recorded.', 'success', 'Partner Saved');
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             console.warn('Network partner submit failed, queuing offline:', err);
@@ -1093,7 +1112,7 @@ export default function App() {
               return newL;
             });
             queueSyncOperation('ADD', 'partner', localNew);
-            triggerNotification('Saved locally offline. Will sync to MongoDB when connected.', 'info');
+            triggerNotification('Saved offline — changes will sync automatically when connected.', 'info', 'Saved Offline');
           } else {
             throw err;
           }
@@ -1119,7 +1138,7 @@ export default function App() {
       const response = await fetchWithTimeout(`${API_BASE_URL}/wholesale-purchases`);
       if (response.status === 401) {
         handleLogout();
-        triggerNotification('Session expired. Please log in again.', 'error');
+        triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
         return;
       }
       if (response.status === 404) {
@@ -1217,7 +1236,7 @@ export default function App() {
           });
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
           if (response.status === 404) {
@@ -1246,7 +1265,7 @@ export default function App() {
             });
             if (txRes.status === 401) {
               handleLogout();
-              triggerNotification('Session expired. Please log in again.', 'error');
+              triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
               return;
             }
             if (!txRes.ok) {
@@ -1296,7 +1315,7 @@ export default function App() {
             return prev;
           });
 
-          triggerNotification('Wholesale purchase updated successfully!', 'success');
+          triggerNotification('Wholesale purchase details updated.', 'success', 'Wholesale Updated');
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             const updatedLocally = { ...editingWholesalePurchase, ...formattedWholesaleData, updatedAt: new Date().toISOString() };
@@ -1306,7 +1325,7 @@ export default function App() {
               return newL;
             });
             queueSyncOperation('EDIT', 'wholesale', updatedLocally);
-            triggerNotification('Saved locally offline. Will auto-sync when online.', 'info');
+            triggerNotification('Saved offline — changes will sync automatically when online.', 'info', 'Saved Offline');
           } else {
             throw err;
           }
@@ -1321,7 +1340,7 @@ export default function App() {
           });
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
           if (response.status === 404) {
@@ -1350,7 +1369,7 @@ export default function App() {
             });
             if (txRes.status === 401) {
               handleLogout();
-              triggerNotification('Session expired. Please log in again.', 'error');
+              triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
               return;
             }
             if (!txRes.ok) {
@@ -1413,7 +1432,7 @@ export default function App() {
             return newT;
           });
 
-          triggerNotification('Wholesale purchase entry saved successfully!', 'success');
+          triggerNotification('New wholesale purchase recorded.', 'success', 'Wholesale Saved');
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             const tempId = `local_wp_${Date.now()}`;
@@ -1429,7 +1448,7 @@ export default function App() {
               return newL;
             });
             queueSyncOperation('ADD', 'wholesale', localItem);
-            triggerNotification('Saved locally offline. Will auto-sync when online.', 'info');
+            triggerNotification('Saved offline — changes will sync automatically when online.', 'info', 'Saved Offline');
           } else {
             throw err;
           }
@@ -1456,7 +1475,7 @@ export default function App() {
       });
       if (response.status === 401) {
         handleLogout();
-        triggerNotification('Session expired. Please log in again.', 'error');
+        triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
         return;
       }
       if (response.status === 404) {
@@ -1481,7 +1500,7 @@ export default function App() {
         });
         if (txRes.status === 401) {
           handleLogout();
-          triggerNotification('Session expired. Please log in again.', 'error');
+          triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
           return;
         }
         if (!txRes.ok) {
@@ -1549,7 +1568,7 @@ export default function App() {
         return newT;
       });
 
-      triggerNotification(`Payment of ₹${payData.paymentAmount} recorded successfully!`, 'success');
+      triggerNotification(`Payment of ₹${Number(payData.paymentAmount || 0).toLocaleString('en-IN')} recorded.`, 'success', 'Payment Recorded');
       setPayingWholesalePurchase(null);
     } catch (err) {
       console.error('Record payment error:', err);
@@ -1566,7 +1585,7 @@ export default function App() {
       });
       if (response.status === 401) {
         handleLogout();
-        triggerNotification('Session expired. Please log in again.', 'error');
+        triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
         return;
       }
       const data = await safeJsonFetch(response);
@@ -1574,7 +1593,7 @@ export default function App() {
         throw new Error(data?.message || `Failed to settle balance for ${sellerName}`);
       }
       await Promise.all([fetchWholesalePurchases(), fetchTransactions()]);
-      triggerNotification(data?.message || `Settled pending balance for ${sellerName}!`, 'success');
+      triggerNotification(data?.message || `Pending balance settled for ${sellerName}.`, 'success', 'Balance Settled');
     } catch (err) {
       console.error('Settle seller error:', err);
       triggerNotification(err.message || 'Error settling seller balance', 'error');
@@ -1609,7 +1628,7 @@ export default function App() {
           });
           if (response.status === 401) {
             handleLogout();
-            triggerNotification('Session expired. Please log in again.', 'error');
+            triggerNotification('Your session expired. Please sign in again to continue.', 'error', 'Session Expired');
             return;
           }
           if (response.status === 404 && deletingType === 'wholesale') {
@@ -1678,9 +1697,10 @@ export default function App() {
       }
       triggerNotification(
         deletedOffline
-          ? 'Deleted locally offline. Will sync removal to MongoDB when connected.'
-          : 'Record deleted successfully from MongoDB!',
-        deletedOffline ? 'info' : 'success'
+          ? 'Removed offline — deletion will sync once reconnected.'
+          : 'Record permanently deleted.',
+        deletedOffline ? 'info' : 'success',
+        deletedOffline ? 'Deleted Offline' : 'Record Deleted'
       );
       setDeletingTransaction(null);
     } catch (err) {
@@ -1865,7 +1885,7 @@ export default function App() {
         theme={theme}
         toggleTheme={toggleTheme}
         colorTheme={colorTheme}
-        onSelectColorTheme={setColorTheme}
+        onSelectColorTheme={handleSelectColorTheme}
         authUser={authUser}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onOpenChangePassword={() => setIsChangePasswordOpen(true)}
@@ -2163,13 +2183,15 @@ export default function App() {
         isOpen={isThemeSheetOpen}
         onClose={() => setIsThemeSheetOpen(false)}
         colorTheme={colorTheme}
-        onSelectColorTheme={setColorTheme}
+        onSelectColorTheme={handleSelectColorTheme}
         theme={theme}
         onToggleTheme={toggleTheme}
       />
 
       {/* Toast Notifications */}
       <Notification
+        id={notification?.id}
+        title={notification?.title}
         message={notification?.message}
         type={notification?.type}
         onClose={() => setNotification(null)}
