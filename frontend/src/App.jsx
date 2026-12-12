@@ -1794,11 +1794,18 @@ export default function App() {
 
       {/* 1. Mobile Top Navigation Bar */}
       <div
-        className="md:hidden flex items-center justify-between px-3.5 pb-3 border-b z-20 shrink-0 safe-top"
+        className="md:hidden flex items-center justify-between gap-2 px-3 pb-3 border-b z-20 shrink-0 safe-top"
         style={{ backgroundColor: 'var(--wm-surface)', borderColor: 'var(--wm-border)' }}
       >
-        <div className="flex items-center min-w-0">
-          <Logo size={28} />
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Logo size={24} />
+          <span className="font-black text-xs uppercase tracking-wider truncate" style={{ color: 'var(--wm-text)' }}>Wellmora</span>
+          <span
+            className="inline-block shrink-0 px-1.5 py-0.5 text-[8px] font-bold rounded tracking-wide uppercase"
+            style={{ backgroundColor: 'var(--wm-soft)', color: 'var(--wm-accent)' }}
+          >
+            Enterprise
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
