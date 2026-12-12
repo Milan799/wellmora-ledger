@@ -4,6 +4,7 @@ import BankTransaction from '../models/BankTransaction.js';
 import PartnerFlow from '../models/PartnerFlow.js';
 import Settings from '../models/Settings.js';
 import { isSafeWebhookUrl } from './backups.js';
+import { isInternalTransferCategory } from '../utils/validation.js';
 
 const router = express.Router();
 
@@ -47,17 +48,12 @@ export async function generateDigestPayload() {
     Transaction.find({ isHandCash: true }).lean()
   ]);
 
-  // Today's activities (Exclude internal transfer credits from operating inflow)
-  const isInternalTransfer = (cat) => {
-    const c = String(cat || '').toLowerCase().trim();
-    return c === 'atm cash withdrawal' || c === 'cash transfer' || c === 'internal transfer' || c === 'transfer';
-  };
-
+  // Today's activities (Exclude internal transfer credits/debits from operating inflow/outflow)
   const todayInflow = todayLedger
-    .filter(t => t.type === 'Credit' && !isInternalTransfer(t.category))
+    .filter(t => t.type === 'Credit' && !isInternalTransferCategory(t.category))
     .reduce((sum, t) => sum + t.amount, 0);
   const todayOutflow = todayLedger
-    .filter(t => t.type === 'Debit')
+    .filter(t => t.type === 'Debit' && !isInternalTransferCategory(t.category))
     .reduce((sum, t) => sum + t.amount, 0);
 
   // Bank Position (Include both Withdrawal and ATM Withdrawal)
@@ -170,7 +166,9 @@ export async function dispatchDigest(overrideTarget = {}) {
             text: digestData.textDigest,
             html: digestData.htmlDigest,
             data: digestData
-          })
+          }),
+          redirect: 'error',
+          signal: AbortSignal.timeout(10000)
         });
 
         if (resp.ok) {

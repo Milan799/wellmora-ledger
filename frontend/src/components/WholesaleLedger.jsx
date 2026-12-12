@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import ExportDropdown from './ExportDropdown';
 import Pagination from './Pagination';
-import { cleanWholesaleDescription } from '../utils/helpers';
+import { cleanWholesaleDescription, matchesDateRange, exportTableToCsv } from '../utils/helpers';
 
 export default function WholesaleLedger({
   purchases = [],
@@ -33,7 +33,8 @@ export default function WholesaleLedger({
   onAddClick,
   onEditClick,
   onDeleteClick,
-  onQuickPayClick
+  onQuickPayClick,
+  onSettleSeller
 }) {
   const [search, setSearch] = useState('');
   const [sellerFilter, setSellerFilter] = useState('All'); // 'All' | 'Dev' | 'Sneh'
@@ -80,50 +81,11 @@ export default function WholesaleLedger({
     }
   };
 
-  // 1. Date Filtered Purchases
+  const [settlingSeller, setSettlingSeller] = useState(null);
+
+  // 1. Date Filtered Purchases (timezone-safe local YYYY-MM-DD)
   const dateFilteredPurchases = useMemo(() => {
-    const now = new Date();
-    const todayNoon = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12, 0, 0));
-
-    return purchases.filter(p => {
-      const rawDate = p.date || p.createdAt;
-      if (!rawDate) return true;
-
-      const dateStr = String(rawDate).split('T')[0];
-      const itemDate = new Date(dateStr + 'T12:00:00Z');
-      if (isNaN(itemDate.getTime())) return true;
-
-      if (dateRange === 'today') {
-        return itemDate.getUTCFullYear() === todayNoon.getUTCFullYear() &&
-          itemDate.getUTCMonth() === todayNoon.getUTCMonth() &&
-          itemDate.getUTCDate() === todayNoon.getUTCDate();
-      } else if (dateRange === 'week') {
-        const oneWeekAgo = new Date(todayNoon);
-        oneWeekAgo.setUTCDate(todayNoon.getUTCDate() - 7);
-        return itemDate >= oneWeekAgo;
-      } else if (dateRange === 'month') {
-        const startOfMonth = new Date(Date.UTC(todayNoon.getUTCFullYear(), todayNoon.getUTCMonth(), 1));
-        return itemDate >= startOfMonth;
-      } else if (dateRange === 'quarter') {
-        const quarterStartMonth = Math.floor(todayNoon.getUTCMonth() / 3) * 3;
-        const startOfQuarter = new Date(Date.UTC(todayNoon.getUTCFullYear(), quarterStartMonth, 1));
-        return itemDate >= startOfQuarter;
-      } else if (dateRange === 'year') {
-        const startOfYear = new Date(Date.UTC(todayNoon.getUTCFullYear(), 0, 1));
-        return itemDate >= startOfYear;
-      } else if (dateRange === 'custom') {
-        if (startDate) {
-          const s = new Date(startDate + 'T00:00:00Z');
-          if (itemDate < s) return false;
-        }
-        if (endDate) {
-          const e = new Date(endDate + 'T23:59:59Z');
-          if (itemDate > e) return false;
-        }
-        return true;
-      }
-      return true;
-    });
+    return purchases.filter(p => matchesDateRange(p.date || p.createdAt, dateRange, startDate, endDate));
   }, [purchases, dateRange, startDate, endDate]);
 
   // 2. Metrics & Analytics Calculations (Date-Filtered)
@@ -233,59 +195,41 @@ export default function WholesaleLedger({
     return filteredPurchases.slice((currentPage - 1) * effectiveItemsPerPage, currentPage * effectiveItemsPerPage);
   }, [filteredPurchases, currentPage, effectiveItemsPerPage, itemsPerPage]);
 
-  // Export wholesale purchases to Excel
+  // Export wholesale purchases to CSV (formula-injection-safe & timezone-safe)
   const handleExport = (range = 'all', sDate = '', eDate = '') => {
-    let toExport = [...purchases];
-    const now = new Date();
+    const toExport = purchases.filter(p => matchesDateRange(p.date || p.createdAt, range, sDate, eDate));
 
-    if (range === 'monthly') {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      toExport = purchases.filter(p => new Date(p.date) >= startOfMonth);
-    } else if (range === 'quarterly') {
-      const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
-      const startOfQuarter = new Date(now.getFullYear(), quarterStartMonth, 1);
-      toExport = purchases.filter(p => new Date(p.date) >= startOfQuarter);
-    } else if (range === 'yearly') {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      toExport = purchases.filter(p => new Date(p.date) >= startOfYear);
-    } else if (range === 'custom' && (sDate || eDate)) {
-      toExport = purchases.filter(p => {
-        const d = new Date(p.date);
-        if (sDate && d < new Date(sDate)) return false;
-        if (eDate && d > new Date(eDate + 'T23:59:59Z')) return false;
-        return true;
-      });
+    if (toExport.length === 0) {
+      alert('No wholesale purchases found in the specified range.');
+      return;
     }
 
     const headers = ['Date', 'Wholesaler', 'Description', 'Quantity', 'Price/Unit', 'Total Amount', 'Paid Amount', 'Pending Balance', 'Status', 'Payment Mode', 'Bill No', 'Notes'];
     const rows = toExport.map(p => {
-      const sellerDisplayName = (p.sellerName === 'Other' && p.customSellerName) 
-        ? p.customSellerName 
+      const sellerDisplayName = (p.sellerName === 'Other' && p.customSellerName)
+        ? p.customSellerName
         : (p.customSellerName || p.sellerName || 'Wholesaler');
       return [
         formatDate(p.date),
         sellerDisplayName,
-        `"${(p.description || '').replace(/"/g, '""')}"`,
-        p.quantity || 0,
-        p.unitPrice || 0,
-        p.totalAmount || 0,
-        p.paidAmount || 0,
-        p.pendingAmount || 0,
+        cleanWholesaleDescription(p.description) || '',
+        Number(p.quantity || 0),
+        Number(p.unitPrice || 0),
+        Number(p.totalAmount || 0),
+        Number(p.paidAmount || 0),
+        Number(p.pendingAmount || 0),
         p.paymentStatus || 'Pending',
         p.paymentMode || 'Cash',
-        `"${(p.billNumber || '').replace(/"/g, '""')}"`,
-        `"${(p.notes || '').replace(/"/g, '""')}"`
+        p.billNumber || '',
+        p.notes || ''
       ];
     });
 
-    const csvContent = 'data:text/csv;charset=utf-8,\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `wellmora_wholesale_purchases_${range}_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    exportTableToCsv({
+      headers,
+      rows,
+      filename: `wellmora_wholesale_purchases_${range}_${new Date().toISOString().split('T')[0]}.csv`
+    });
   };
 
   const getSellerBadge = (p) => {
@@ -486,10 +430,24 @@ export default function WholesaleLedger({
                 <span className="font-bold text-slate-800 dark:text-slate-200">Dev</span>
                 <span className="text-[10px] text-slate-400">({metrics.sellerMap.Dev.count})</span>
               </div>
-              <div className="text-right">
+              <div className="flex items-center gap-2">
                 <span className={`font-black text-xs ${metrics.sellerMap.Dev.pending > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'}`}>
                   {metrics.sellerMap.Dev.pending > 0 ? `Pend: ${formatCurrency(metrics.sellerMap.Dev.pending)}` : 'Cleared'}
                 </span>
+                {metrics.sellerMap.Dev.pending > 0 && onSettleSeller && (
+                  <button
+                    type="button"
+                    disabled={settlingSeller === 'Dev'}
+                    onClick={async () => {
+                      if (!window.confirm(`Settle all pending bills for Dev (${formatCurrency(metrics.sellerMap.Dev.pending)}) via Cash?`)) return;
+                      setSettlingSeller('Dev');
+                      try { await onSettleSeller('Dev', 'Cash'); } finally { setSettlingSeller(null); }
+                    }}
+                    className="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] font-black rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    {settlingSeller === 'Dev' ? '...' : 'Settle'}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -500,10 +458,24 @@ export default function WholesaleLedger({
                 <span className="font-bold text-slate-800 dark:text-slate-200">Sneh</span>
                 <span className="text-[10px] text-slate-400">({metrics.sellerMap.Sneh.count})</span>
               </div>
-              <div className="text-right">
+              <div className="flex items-center gap-2">
                 <span className={`font-black text-xs ${metrics.sellerMap.Sneh.pending > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'}`}>
                   {metrics.sellerMap.Sneh.pending > 0 ? `Pend: ${formatCurrency(metrics.sellerMap.Sneh.pending)}` : 'Cleared'}
                 </span>
+                {metrics.sellerMap.Sneh.pending > 0 && onSettleSeller && (
+                  <button
+                    type="button"
+                    disabled={settlingSeller === 'Sneh'}
+                    onClick={async () => {
+                      if (!window.confirm(`Settle all pending bills for Sneh (${formatCurrency(metrics.sellerMap.Sneh.pending)}) via Cash?`)) return;
+                      setSettlingSeller('Sneh');
+                      try { await onSettleSeller('Sneh', 'Cash'); } finally { setSettlingSeller(null); }
+                    }}
+                    className="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] font-black rounded-md cursor-pointer disabled:opacity-50"
+                  >
+                    {settlingSeller === 'Sneh' ? '...' : 'Settle'}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -886,15 +858,16 @@ export default function WholesaleLedger({
             </div>
 
             {/* Pagination Controls */}
-            <div className="p-3 bg-slate-50/70 dark:bg-slate-900/50 border-t border-slate-200 dark:border-slate-800">
-              <Pagination
-                totalItems={filteredPurchases.length}
-                itemsPerPage={itemsPerPage}
-                setItemsPerPage={setItemsPerPage}
-                currentPage={currentPage}
-                setCurrentPage={setCurrentPage}
-              />
-            </div>
+            <Pagination
+              totalItems={filteredPurchases.length}
+              itemsPerPage={itemsPerPage}
+              currentPage={currentPage}
+              onPageChange={setCurrentPage}
+              onItemsPerPageChange={(limit) => {
+                setItemsPerPage(limit);
+                setCurrentPage(1);
+              }}
+            />
           </>
         )}
       </div>

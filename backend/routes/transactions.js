@@ -1,6 +1,14 @@
 import express from 'express';
 import Transaction from '../models/Transaction.js';
 import WholesalePurchase from '../models/WholesalePurchase.js';
+import {
+  round2,
+  isFinitePositive,
+  isFiniteNonNegative,
+  isValidObjectId,
+  parseValidDate,
+  parseStartEndBounds
+} from '../utils/validation.js';
 
 const router = express.Router();
 
@@ -11,28 +19,23 @@ router.get('/', async (req, res) => {
     const filter = {};
 
     if (startDate || endDate) {
-      filter.date = {};
-      if (startDate) {
-        const sDate = new Date(startDate);
-        sDate.setHours(0, 0, 0, 0);
-        filter.date.$gte = sDate;
-      }
-      if (endDate) {
-        const eDate = new Date(endDate);
-        eDate.setHours(23, 59, 59, 999);
-        filter.date.$lte = eDate;
+      const { start, end } = parseStartEndBounds(startDate, endDate);
+      if (start || end) {
+        filter.date = {};
+        if (start) filter.date.$gte = start;
+        if (end) filter.date.$lte = end;
       }
     }
-    if (category) filter.category = category;
-    if (type) filter.type = type;
+    if (typeof category === 'string' && category.trim()) filter.category = category.trim();
+    if (typeof type === 'string' && type.trim()) filter.type = type.trim();
 
     let query = Transaction.find(filter).sort({ date: -1, createdAt: -1 });
 
     if (limit !== undefined && Number(limit) > 0) {
       const pageNum = Math.max(1, Number(page) || 1);
-      const limitNum = Number(limit);
+      const limitNum = Math.min(500, Math.max(1, Number(limit)));
       const skip = (pageNum - 1) * limitNum;
-      
+
       if (withMeta === 'true') {
         const [transactions, totalCount] = await Promise.all([
           query.skip(skip).limit(limitNum),
@@ -77,42 +80,58 @@ router.post('/', async (req, res) => {
       billNumber,
       notes,
       wholesalePurchaseId
-    } = req.body;
-    
+    } = req.body || {};
+
     const isWholesale = !!isWholesalePurchase || category === 'Wholesale Purchase' || !!sellerName;
-    
-    // Server-side validation
-    if (!description || description.trim() === '') {
+
+    if (typeof description !== 'string' || description.trim() === '') {
       return res.status(400).json({ message: 'Description is required' });
     }
-    const numAmount = Number(amount);
-    if (amount === undefined || amount === null || (isWholesale ? numAmount < 0 : numAmount <= 0)) {
-      return res.status(400).json({ message: isWholesale ? 'Amount cannot be negative' : 'Amount must be greater than 0' });
+
+    if (isWholesale) {
+      if (!isFiniteNonNegative(amount)) {
+        return res.status(400).json({ message: 'Amount must be a valid non-negative number' });
+      }
+    } else if (!isFinitePositive(amount)) {
+      return res.status(400).json({ message: 'Amount must be a valid number greater than 0' });
     }
-    
-    const finalTotal = totalAmount !== undefined ? Number(totalAmount) : Number(amount);
-    const finalPaid = paidAmount !== undefined ? Number(paidAmount) : (paymentStatus === 'Pending' ? 0 : Number(amount));
-    const finalPending = pendingAmount !== undefined ? Number(pendingAmount) : Math.max(0, finalTotal - finalPaid);
+
+    let parsedDate = new Date();
+    if (date) {
+      const d = parseValidDate(date);
+      if (!d) return res.status(400).json({ message: 'Invalid date provided' });
+      parsedDate = d;
+    }
+
+    const finalTotal = totalAmount !== undefined && totalAmount !== null && totalAmount !== ''
+      ? round2(totalAmount)
+      : round2(amount);
+    const finalPaid = paidAmount !== undefined && paidAmount !== null && paidAmount !== ''
+      ? round2(paidAmount)
+      : (paymentStatus === 'Pending' ? 0 : round2(amount));
+    const finalPending = pendingAmount !== undefined && pendingAmount !== null && pendingAmount !== ''
+      ? round2(pendingAmount)
+      : Math.max(0, round2(finalTotal - finalPaid));
 
     const newTransaction = new Transaction({
-      date: date ? new Date(date) : new Date(),
+      date: parsedDate,
       description: description.trim(),
-      category: category || (isWholesale ? 'Purchase' : 'Others'),
+      category: typeof category === 'string' && category.trim() ? category.trim() : (isWholesale ? 'Purchase' : 'Others'),
       type: type || 'Debit',
-      amount: isWholesale ? finalPaid : Number(amount),
+      amount: isWholesale ? finalPaid : round2(amount),
       isHandCash: !!isHandCash,
       isWholesalePurchase: isWholesale,
-      sellerName: sellerName ? sellerName.trim() : undefined,
-      quantity: quantity !== undefined ? Number(quantity) : undefined,
-      unitPrice: unitPrice !== undefined ? Number(unitPrice) : undefined,
+      sellerName: typeof sellerName === 'string' && sellerName.trim() ? sellerName.trim() : undefined,
+      quantity: quantity !== undefined && isFinitePositive(quantity) ? Number(quantity) : undefined,
+      unitPrice: unitPrice !== undefined && isFiniteNonNegative(unitPrice) ? Number(unitPrice) : undefined,
       totalAmount: isWholesale ? finalTotal : undefined,
       paidAmount: isWholesale ? finalPaid : undefined,
       pendingAmount: isWholesale ? finalPending : undefined,
-      paymentStatus: paymentStatus || (isWholesale ? (finalPending > 0 ? 'Pending' : 'Done') : 'Done'),
-      billNumber: billNumber ? billNumber.trim() : '',
-      wholesalePurchaseId: wholesalePurchaseId || undefined
+      paymentStatus: paymentStatus || (isWholesale ? (finalPending > 0 ? (finalPaid > 0 ? 'Partial' : 'Pending') : 'Done') : 'Done'),
+      billNumber: typeof billNumber === 'string' ? billNumber.trim() : '',
+      wholesalePurchaseId: isValidObjectId(wholesalePurchaseId) ? wholesalePurchaseId : undefined
     });
-    
+
     const savedTransaction = await newTransaction.save();
 
     // If this is a wholesale purchase submitted via transactions route and not yet linked to WholesalePurchase
@@ -123,26 +142,30 @@ router.post('/', async (req, res) => {
           .replace(/\s*\(\d+(?:\.\d+)?\s*pcs\s*@\s*₹?\d+(?:\.\d+)?\)$/gi, '')
           .trim();
 
-        const isDev = (sellerName || '').toLowerCase() === 'dev';
-        const isSneh = (sellerName || '').toLowerCase() === 'sneh';
+        const rawSeller = typeof sellerName === 'string' ? sellerName.trim() : '';
+        const isDev = rawSeller.toLowerCase() === 'dev';
+        const isSneh = rawSeller.toLowerCase() === 'sneh';
         const canonicalSeller = isDev ? 'Dev' : (isSneh ? 'Sneh' : 'Other');
-        const customSeller = isDev || isSneh ? '' : (sellerName !== 'Other' ? (sellerName || '') : '');
+        const customSeller = isDev || isSneh ? '' : (rawSeller !== 'Other' ? rawSeller : '');
 
         const wp = new WholesalePurchase({
           sellerName: canonicalSeller,
           customSellerName: customSeller,
           description: cleanDesc || description.trim(),
-          quantity: Number(quantity) || 1,
-          unitPrice: unitPrice !== undefined ? Number(unitPrice) : finalTotal,
-          totalAmount: finalTotal,
+          quantity: isFinitePositive(quantity) ? Number(quantity) : 1,
+          unitPrice: isFinitePositive(unitPrice) ? Number(unitPrice) : (finalTotal || 1),
+          totalAmount: finalTotal || 1,
           date: savedTransaction.date,
           paymentStatus: savedTransaction.paymentStatus || 'Done',
           paidAmount: finalPaid,
           pendingAmount: finalPending,
           paymentMode: isHandCash ? 'Cash' : 'Bank',
-          billNumber: billNumber ? billNumber.trim() : '',
-          notes: notes ? notes.trim() : '',
-          linkedTransactionId: savedTransaction._id
+          billNumber: typeof billNumber === 'string' ? billNumber.trim() : '',
+          notes: typeof notes === 'string' ? notes.trim() : '',
+          linkedTransactionId: savedTransaction._id,
+          paymentHistory: finalPaid > 0
+            ? [{ amount: finalPaid, paymentMode: isHandCash ? 'Cash' : 'Bank', date: savedTransaction.date, notes: 'Initial purchase payment' }]
+            : []
         });
         const savedWp = await wp.save();
         savedTransaction.wholesalePurchaseId = savedWp._id;
@@ -162,6 +185,15 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: 'Invalid transaction ID' });
+    }
+
+    const existing = await Transaction.findById(id);
+    if (!existing) {
+      return res.status(404).json({ message: 'Transaction not found' });
+    }
+
     const {
       date,
       description,
@@ -180,36 +212,53 @@ router.put('/:id', async (req, res) => {
       billNumber,
       notes,
       wholesalePurchaseId
-    } = req.body;
+    } = req.body || {};
 
-    // Server-side validation
-    if (description !== undefined && description.trim() === '') {
+    if (description !== undefined && (typeof description !== 'string' || description.trim() === '')) {
       return res.status(400).json({ message: 'Description cannot be empty' });
     }
-    if (amount !== undefined && (amount === null || Number(amount) < 0)) {
-      return res.status(400).json({ message: 'Amount cannot be negative' });
+
+    const effectiveWholesale = isWholesalePurchase !== undefined
+      ? !!isWholesalePurchase
+      : (existing.isWholesalePurchase || category === 'Wholesale Purchase' || existing.category === 'Wholesale Purchase');
+
+    if (amount !== undefined) {
+      if (effectiveWholesale ? !isFiniteNonNegative(amount) : !isFinitePositive(amount)) {
+        return res.status(400).json({
+          message: effectiveWholesale ? 'Amount must be a valid non-negative number' : 'Amount must be greater than 0'
+        });
+      }
+    }
+    if (paidAmount !== undefined && !isFiniteNonNegative(paidAmount)) {
+      return res.status(400).json({ message: 'Paid amount cannot be negative' });
     }
 
     const updatePayload = {};
-    if (date !== undefined) updatePayload.date = new Date(date);
+    if (date !== undefined) {
+      const parsedDate = parseValidDate(date);
+      if (!parsedDate) return res.status(400).json({ message: 'Invalid date provided' });
+      updatePayload.date = parsedDate;
+    }
     if (description !== undefined) updatePayload.description = description.trim();
-    if (category !== undefined) updatePayload.category = category;
+    if (category !== undefined && typeof category === 'string') updatePayload.category = category.trim();
     if (type !== undefined) updatePayload.type = type;
-    if (amount !== undefined) updatePayload.amount = Number(amount);
-    if (paidAmount !== undefined && (isWholesalePurchase || category === 'Purchase')) {
-      updatePayload.amount = Number(paidAmount);
+    if (amount !== undefined) updatePayload.amount = round2(amount);
+    if (paidAmount !== undefined && (effectiveWholesale || category === 'Purchase' || existing.category === 'Purchase')) {
+      updatePayload.amount = round2(paidAmount);
     }
     if (isHandCash !== undefined) updatePayload.isHandCash = !!isHandCash;
     if (isWholesalePurchase !== undefined) updatePayload.isWholesalePurchase = !!isWholesalePurchase;
-    if (sellerName !== undefined) updatePayload.sellerName = sellerName.trim();
-    if (quantity !== undefined) updatePayload.quantity = Number(quantity);
-    if (unitPrice !== undefined) updatePayload.unitPrice = Number(unitPrice);
-    if (totalAmount !== undefined) updatePayload.totalAmount = Number(totalAmount);
-    if (paidAmount !== undefined) updatePayload.paidAmount = Number(paidAmount);
-    if (pendingAmount !== undefined) updatePayload.pendingAmount = Number(pendingAmount);
+    if (sellerName !== undefined && typeof sellerName === 'string') updatePayload.sellerName = sellerName.trim();
+    if (quantity !== undefined && isFinitePositive(quantity)) updatePayload.quantity = Number(quantity);
+    if (unitPrice !== undefined && isFiniteNonNegative(unitPrice)) updatePayload.unitPrice = Number(unitPrice);
+    if (totalAmount !== undefined && isFiniteNonNegative(totalAmount)) updatePayload.totalAmount = round2(totalAmount);
+    if (paidAmount !== undefined) updatePayload.paidAmount = round2(paidAmount);
+    if (pendingAmount !== undefined && isFiniteNonNegative(pendingAmount)) updatePayload.pendingAmount = round2(pendingAmount);
     if (paymentStatus !== undefined) updatePayload.paymentStatus = paymentStatus;
-    if (billNumber !== undefined) updatePayload.billNumber = billNumber.trim();
-    if (wholesalePurchaseId !== undefined) updatePayload.wholesalePurchaseId = wholesalePurchaseId;
+    if (billNumber !== undefined && typeof billNumber === 'string') updatePayload.billNumber = billNumber.trim();
+    if (wholesalePurchaseId !== undefined && isValidObjectId(wholesalePurchaseId)) {
+      updatePayload.wholesalePurchaseId = wholesalePurchaseId;
+    }
 
     const updatedTransaction = await Transaction.findByIdAndUpdate(
       id,
@@ -217,23 +266,19 @@ router.put('/:id', async (req, res) => {
       { new: true, runValidators: true }
     );
 
-    if (!updatedTransaction) {
-      return res.status(404).json({ message: 'Transaction not found' });
-    }
-
     // Synchronize linked WholesalePurchase if present
     const targetWpId = updatedTransaction.wholesalePurchaseId;
     if (targetWpId) {
       try {
         const wpUpdate = {};
-        if (date !== undefined) wpUpdate.date = new Date(date);
+        if (date !== undefined) wpUpdate.date = updatePayload.date;
         if (description !== undefined) {
           wpUpdate.description = description
             .replace(/^\[Wholesale:\s*[^\]]+\]\s*/gi, '')
             .replace(/\s*\(\d+(?:\.\d+)?\s*pcs\s*@\s*₹?\d+(?:\.\d+)?\)$/gi, '')
             .trim();
         }
-        if (sellerName !== undefined) {
+        if (sellerName !== undefined && typeof sellerName === 'string') {
           const s = sellerName.trim();
           const isDev = s.toLowerCase() === 'dev';
           const isSneh = s.toLowerCase() === 'sneh';
@@ -242,15 +287,16 @@ router.put('/:id', async (req, res) => {
             wpUpdate.customSellerName = s;
           }
         }
-        if (quantity !== undefined) wpUpdate.quantity = Number(quantity);
-        if (unitPrice !== undefined) wpUpdate.unitPrice = Number(unitPrice);
-        if (totalAmount !== undefined) wpUpdate.totalAmount = Number(totalAmount);
-        if (paidAmount !== undefined) wpUpdate.paidAmount = Number(paidAmount);
-        if (pendingAmount !== undefined) wpUpdate.pendingAmount = Number(pendingAmount);
-        if (paymentStatus !== undefined) wpUpdate.paymentStatus = paymentStatus;
-        if (billNumber !== undefined) wpUpdate.billNumber = billNumber.trim();
+        if (updatePayload.quantity !== undefined) wpUpdate.quantity = updatePayload.quantity;
+        if (updatePayload.unitPrice !== undefined) wpUpdate.unitPrice = updatePayload.unitPrice;
+        if (updatePayload.totalAmount !== undefined) wpUpdate.totalAmount = updatePayload.totalAmount;
+        if (updatePayload.paidAmount !== undefined) wpUpdate.paidAmount = updatePayload.paidAmount;
+        else if (updatePayload.amount !== undefined && effectiveWholesale) wpUpdate.paidAmount = updatePayload.amount;
+        if (updatePayload.pendingAmount !== undefined) wpUpdate.pendingAmount = updatePayload.pendingAmount;
+        if (paymentStatus !== undefined) wpUpdate.paymentStatus = paymentStatus === 'Paid' ? 'Done' : paymentStatus;
+        if (billNumber !== undefined) wpUpdate.billNumber = updatePayload.billNumber;
         if (isHandCash !== undefined) wpUpdate.paymentMode = isHandCash ? 'Cash' : 'Bank';
-        if (notes !== undefined) wpUpdate.notes = notes.trim();
+        if (notes !== undefined && typeof notes === 'string') wpUpdate.notes = notes.trim();
 
         if (Object.keys(wpUpdate).length > 0) {
           await WholesalePurchase.findByIdAndUpdate(targetWpId, { $set: wpUpdate });
@@ -270,13 +316,15 @@ router.put('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const deletedTransaction = await Transaction.findByIdAndDelete(id);
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: 'Invalid transaction ID' });
+    }
 
+    const deletedTransaction = await Transaction.findByIdAndDelete(id);
     if (!deletedTransaction) {
       return res.status(404).json({ message: 'Transaction not found' });
     }
 
-    // Synchronize: Delete linked WholesalePurchase if exists
     try {
       if (deletedTransaction.wholesalePurchaseId) {
         await WholesalePurchase.findByIdAndDelete(deletedTransaction.wholesalePurchaseId);

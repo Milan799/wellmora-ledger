@@ -2,11 +2,14 @@ import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 
 const getJwtSecret = () => {
+  if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
+    console.warn('⚠️ SECURITY WARNING: JWT_SECRET environment variable is not set in production!');
+  }
   return process.env.JWT_SECRET || 'wellmora_secure_jwt_secret_key_2026_ledger_auth';
 };
 
 /**
- * Authentication Middleware to verify Bearer JWT token or query token (for downloads)
+ * Authentication Middleware to verify Bearer JWT token (or query token strictly for backup downloads)
  */
 export const verifyToken = async (req, res, next) => {
   try {
@@ -15,7 +18,11 @@ export const verifyToken = async (req, res, next) => {
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
       token = authHeader.split(' ')[1];
-    } else if (req.query && req.query.token) {
+    } else if (
+      req.query &&
+      typeof req.query.token === 'string' &&
+      (req.originalUrl.includes('/backups/download'))
+    ) {
       token = req.query.token;
     }
 

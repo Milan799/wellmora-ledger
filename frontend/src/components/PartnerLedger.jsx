@@ -4,6 +4,7 @@ import ExportDropdown from './ExportDropdown';
 import DividendCalculatorModal from './DividendCalculatorModal';
 import PartnerCapitalStatement from './PartnerCapitalStatement';
 import Pagination from './Pagination';
+import { matchesDateRange, toLocalDateString, exportTableToExcel } from '../utils/helpers';
 
 export default function PartnerLedger({ 
   transactions, 
@@ -82,38 +83,8 @@ export default function PartnerLedger({
     const matchesType = filterType === 'All' || t.type === filterType;
     if (!matchesSearch || !matchesType) return false;
 
-    // Date filtering
-    const itemDate = new Date(t.date || t.createdAt);
-    if (isNaN(itemDate.getTime())) return true;
-    const now = new Date();
-
-    if (dateRange === 'today') {
-      return itemDate.getDate() === now.getDate() &&
-        itemDate.getMonth() === now.getMonth() &&
-        itemDate.getFullYear() === now.getFullYear();
-    } else if (dateRange === 'week') {
-      const oneWeekAgo = new Date();
-      oneWeekAgo.setDate(now.getDate() - 7);
-      return itemDate >= oneWeekAgo;
-    } else if (dateRange === 'month') {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      return itemDate >= startOfMonth;
-    } else if (dateRange === 'quarter') {
-      const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
-      const startOfQuarter = new Date(now.getFullYear(), quarterStartMonth, 1);
-      return itemDate >= startOfQuarter;
-    } else if (dateRange === 'year') {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      return itemDate >= startOfYear;
-    } else if (dateRange === 'custom') {
-      if (!startDate || !endDate) return true;
-      const start = new Date(startDate);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(endDate);
-      end.setHours(23, 59, 59, 999);
-      return itemDate >= start && itemDate <= end;
-    }
-    return true;
+    // Date filtering (timezone-safe local YYYY-MM-DD)
+    return matchesDateRange(t.date || t.createdAt, dateRange, startDate, endDate);
   });
 
   useEffect(() => {
@@ -146,94 +117,33 @@ export default function PartnerLedger({
     setEndDate('');
   };
 
-  // MS Excel HTML Table Exporter
-  const exportToExcel = (headers, rows, filename) => {
-    const htmlContent = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <meta http-equiv="content-type" content="text/html; charset=UTF-8">
-        <!--[if gte mso 9]>
-        <xml>
-          <x:ExcelWorkbook>
-            <x:ExcelWorksheets>
-              <x:ExcelWorksheet>
-                <x:Name>Partner Report</x:Name>
-                <x:WorksheetOptions>
-                  <x:DisplayGridlines/>
-                </x:WorksheetOptions>
-              </x:ExcelWorksheet>
-            </x:ExcelWorksheets>
-          </x:ExcelWorkbook>
-        </xml>
-        <![endif]-->
-      </head>
-      <body>
-        <table border="1">
-          <thead>
-            <tr style="background-color: #10b981; color: white; font-weight: bold;">
-              ${headers.map(h => `<th>${h}</th>`).join('')}
-            </tr>
-          </thead>
-          <tbody>
-            ${rows.map(row => `<tr>${row.map(cell => `<td>${String(cell)}</td>`).join('')}</tr>`).join('')}
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `;
-
-    const blob = new Blob([htmlContent], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', filename);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  // Exporter for Partner
+  // Exporter for Partner (XSS-safe & timezone-safe)
   const handleExport = (range, startDateParam, endDateParam) => {
-    let toExport = [...transactions];
-    const now = new Date();
-    
-    if (range === 'monthly') {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      toExport = transactions.filter(t => new Date(t.date || t.createdAt) >= startOfMonth);
-    } else if (range === 'quarterly') {
-      const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
-      const startOfQuarter = new Date(now.getFullYear(), quarterStartMonth, 1);
-      toExport = transactions.filter(t => new Date(t.date || t.createdAt) >= startOfQuarter);
-    } else if (range === 'yearly') {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      toExport = transactions.filter(t => new Date(t.date || t.createdAt) >= startOfYear);
-    } else if (range === 'custom') {
-      const start = new Date(startDateParam);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(endDateParam);
-      end.setHours(23, 59, 59, 999);
-      toExport = transactions.filter(t => {
-        const d = new Date(t.date || t.createdAt);
-        return d >= start && d <= end;
-      });
-    }
+    const toExport = (transactions || []).filter(t =>
+      matchesDateRange(t.date || t.createdAt, range, startDateParam, endDateParam)
+    );
 
     if (toExport.length === 0) {
-      alert(`No partner records found in the specified range.`);
+      alert('No partner records found in the specified range.');
       return;
     }
 
     const headers = ['Date', 'Partner Name', 'Flow Type', 'Amount (INR)', 'Description'];
     const rows = toExport.map(t => [
-      new Date(t.date || t.createdAt).toLocaleDateString('en-IN'),
+      toLocalDateString(t.date || t.createdAt),
       t.partnerName,
       t.type,
       t.amount,
       t.description || ''
     ]);
 
-    exportToExcel(headers, rows, `wellmora_partner_ledger_${range}.xls`);
+    exportTableToExcel({
+      headers,
+      rows,
+      filename: `wellmora_partner_ledger_${range}.xls`,
+      sheetName: 'Partner Report',
+      title: 'Wellmora Enterprise - Partner Capital Flows'
+    });
   };
 
   return (

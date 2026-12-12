@@ -73,7 +73,15 @@ const wholesalePurchaseSchema = new mongoose.Schema({
   linkedTransactionId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Transaction'
-  }
+  },
+  paymentHistory: [
+    {
+      amount: { type: Number, required: true, min: 0.01 },
+      paymentMode: { type: String, default: 'Cash', trim: true },
+      date: { type: Date, default: Date.now },
+      notes: { type: String, trim: true, default: '' }
+    }
+  ]
 }, {
   timestamps: true
 });

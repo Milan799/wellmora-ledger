@@ -1,8 +1,14 @@
 import express from 'express';
 import mongoose from 'mongoose';
 import Order from '../models/Order.js';
+import { parseStartEndBounds, parseValidDate, round2 } from '../utils/validation.js';
 
 const router = express.Router();
+
+const safeNum = (val, fallback = 0) => {
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
 
 // Helper to batch-sync SKU pricing using a single MongoDB updateMany aggregation operation
 async function syncSkuPrices(skuId, excludeOrderId, pCost, pkgCost, oCost, bSettlement) {
@@ -43,19 +49,16 @@ router.get('/', async (req, res) => {
     const filter = {};
 
     if (startDate || endDate) {
-      const dateFilter = {};
-      if (startDate) {
-        dateFilter.$gte = new Date(startDate);
+      const { start, end } = parseStartEndBounds(startDate, endDate);
+      if (start || end) {
+        const dateFilter = {};
+        if (start) dateFilter.$gte = start;
+        if (end) dateFilter.$lte = end;
+        filter.$or = [
+          { orderDate: dateFilter },
+          { orderDate: { $exists: false }, createdAt: dateFilter }
+        ];
       }
-      if (endDate) {
-        const eDate = new Date(endDate);
-        eDate.setHours(23, 59, 59, 999);
-        dateFilter.$lte = eDate;
-      }
-      filter.$or = [
-        { orderDate: dateFilter },
-        { orderDate: { $exists: false }, createdAt: dateFilter }
-      ];
     }
 
     let query = Order.find(filter).sort({ orderDate: -1, createdAt: -1 });
@@ -134,38 +137,38 @@ router.post('/', async (req, res) => {
       existingSku = await Order.findOne({ skuId: cleanSku });
     }
 
-    const qty = Number(quantity || (existing ? existing.quantity : 1));
-    
-    let pCost = purchaseCost !== undefined ? Number(purchaseCost) : (existing ? existing.purchaseCost : undefined);
+    const qty = Math.max(1, Math.floor(safeNum(quantity, existing ? existing.quantity : 1)));
+
+    let pCost = purchaseCost !== undefined ? safeNum(purchaseCost) : (existing ? existing.purchaseCost : undefined);
     if ((pCost === undefined || pCost === 0) && existingSku && existingSku.purchaseCost) {
       pCost = existingSku.purchaseCost;
     }
-    pCost = pCost || 0;
+    pCost = safeNum(pCost, 0);
 
-    let pkgCost = packagingCost !== undefined ? Number(packagingCost) : (existing ? existing.packagingCost : undefined);
+    let pkgCost = packagingCost !== undefined ? safeNum(packagingCost) : (existing ? existing.packagingCost : undefined);
     if ((pkgCost === undefined || pkgCost === 0) && existingSku && existingSku.packagingCost) {
       pkgCost = existingSku.packagingCost;
     }
-    pkgCost = pkgCost || 0;
+    pkgCost = safeNum(pkgCost, 0);
 
-    let oCost = otherCost !== undefined ? Number(otherCost) : (existing ? existing.otherCost : undefined);
+    let oCost = otherCost !== undefined ? safeNum(otherCost) : (existing ? existing.otherCost : undefined);
     if ((oCost === undefined || oCost === 0) && existingSku && existingSku.otherCost) {
       oCost = existingSku.otherCost;
     }
-    oCost = oCost || 0;
+    oCost = safeNum(oCost, 0);
 
-    let bSettlement = bankSettlement !== undefined ? Number(bankSettlement) : (existing ? existing.bankSettlement : undefined);
+    let bSettlement = bankSettlement !== undefined ? safeNum(bankSettlement) : (existing ? existing.bankSettlement : undefined);
     if ((bSettlement === undefined || bSettlement === 0) && existingSku && existingSku.bankSettlement) {
       bSettlement = existingSku.bankSettlement;
     }
-    bSettlement = bSettlement || 0;
+    bSettlement = safeNum(bSettlement, 0);
 
-    const calculatedTotalCost = (pCost + pkgCost + oCost) * qty;
+    const calculatedTotalCost = round2((pCost + pkgCost + oCost) * qty);
 
     let parsedOrderDate = existing ? existing.orderDate : new Date();
     if (orderDate) {
-      const d = new Date(orderDate);
-      if (!isNaN(d.getTime())) parsedOrderDate = d;
+      const d = parseValidDate(orderDate);
+      if (d) parsedOrderDate = d;
     }
 
     const filter = { orderNumber: cleanOrderNumber };
@@ -224,27 +227,27 @@ router.post('/batch', async (req, res) => {
         existingSku = await Order.findOne({ skuId: cleanSku });
       }
 
-      const qty = Number(item.quantity || (existing ? existing.quantity : 1));
+      const qty = Math.max(1, Math.floor(safeNum(item.quantity, existing ? existing.quantity : 1)));
 
-      let pCost = item.purchaseCost !== undefined && Number(item.purchaseCost) !== 0 
-        ? Number(item.purchaseCost) 
+      let pCost = item.purchaseCost !== undefined && safeNum(item.purchaseCost) !== 0
+        ? safeNum(item.purchaseCost)
         : (existing ? existing.purchaseCost : (existingSku ? existingSku.purchaseCost : 0));
-      let pkgCost = item.packagingCost !== undefined && Number(item.packagingCost) !== 0 
-        ? Number(item.packagingCost) 
+      let pkgCost = item.packagingCost !== undefined && safeNum(item.packagingCost) !== 0
+        ? safeNum(item.packagingCost)
         : (existing ? existing.packagingCost : (existingSku ? existingSku.packagingCost : 0));
-      let oCost = item.otherCost !== undefined && Number(item.otherCost) !== 0 
-        ? Number(item.otherCost) 
+      let oCost = item.otherCost !== undefined && safeNum(item.otherCost) !== 0
+        ? safeNum(item.otherCost)
         : (existing ? existing.otherCost : (existingSku ? existingSku.otherCost : 0));
-      let bSettlement = item.bankSettlement !== undefined && Number(item.bankSettlement) !== 0 
-        ? Number(item.bankSettlement) 
+      let bSettlement = item.bankSettlement !== undefined && safeNum(item.bankSettlement) !== 0
+        ? safeNum(item.bankSettlement)
         : (existing ? existing.bankSettlement : (existingSku ? existingSku.bankSettlement : 0));
 
-      const calculatedTotalCost = (pCost + pkgCost + oCost) * qty;
+      const calculatedTotalCost = round2((pCost + pkgCost + oCost) * qty);
 
       let parsedOrderDate = existing ? existing.orderDate : new Date();
       if (item.orderDate) {
-        const d = new Date(item.orderDate);
-        if (!isNaN(d.getTime())) parsedOrderDate = d;
+        const d = parseValidDate(item.orderDate);
+        if (d) parsedOrderDate = d;
       }
 
       const filter = { orderNumber: cleanOrderNumber };
@@ -337,12 +340,10 @@ router.put('/bulk-date-frame', async (req, res) => {
       return res.status(400).json({ message: 'Start date and End date are required for Date Frame price adjustment' });
     }
 
-    const start = new Date(startDate);
-    start.setHours(0, 0, 0, 0);
-
-    const end = new Date(endDate);
-    end.setHours(23, 59, 59, 999);
-
+    const { start, end } = parseStartEndBounds(startDate, endDate);
+    if (!start || !end) {
+      return res.status(400).json({ message: 'Valid Start date and End date are required' });
+    }
     const dateFilter = { $gte: start, $lte: end };
 
     const queryCondition = {
@@ -414,12 +415,12 @@ router.put('/:id', async (req, res) => {
       orderDate
     } = req.body;
 
-    const qty = Number(quantity || 1);
-    const pCost = Number(purchaseCost || 0);
-    const pkgCost = Number(packagingCost || 0);
-    const oCost = Number(otherCost || 0);
-    const bSettlement = Number(bankSettlement || 0);
-    const calculatedTotalCost = (pCost + pkgCost + oCost) * qty;
+    const qty = Math.max(1, Math.floor(safeNum(quantity, 1)));
+    const pCost = safeNum(purchaseCost, 0);
+    const pkgCost = safeNum(packagingCost, 0);
+    const oCost = safeNum(otherCost, 0);
+    const bSettlement = safeNum(bankSettlement, 0);
+    const calculatedTotalCost = round2((pCost + pkgCost + oCost) * qty);
 
     const updateData = { 
       orderNumber: orderNumber ? orderNumber.trim() : '', 

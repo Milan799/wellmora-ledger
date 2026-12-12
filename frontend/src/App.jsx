@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { AlertCircle, RefreshCw, Sun, Moon, ShieldCheck, LogOut } from 'lucide-react';
 
@@ -24,7 +24,15 @@ import DeleteConfirmation from './components/DeleteConfirmation';
 import Notification from './components/Notification';
 import ExportDropdown from './components/ExportDropdown';
 import AuthModal from './components/AuthModal';
-import { getTodayLocalDate, toLocalDateString, cleanWholesaleDescription, formatWholesaleLedgerDescription } from './utils/helpers';
+import ChangePasswordModal from './components/ChangePasswordModal';
+import {
+  getTodayLocalDate,
+  toLocalDateString,
+  matchesDateRange,
+  cleanWholesaleDescription,
+  formatWholesaleLedgerDescription,
+  exportTableToExcel
+} from './utils/helpers';
 
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL !== undefined 
@@ -123,6 +131,8 @@ export default function App() {
   });
   const [authToken, setAuthToken] = useState(() => localStorage.getItem('authToken') || '');
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
+  const isSyncingOfflineRef = useRef(false);
 
   const handleAuthSuccess = (user, token) => {
     setAuthUser(user);
@@ -384,6 +394,7 @@ export default function App() {
       setTransactions([]);
       setBankTransactions([]);
       setPartnerTransactions([]);
+      setWholesalePurchases([]);
       setIsAuthModalOpen(true);
     }
   }, [authUser, authToken]);
@@ -403,12 +414,15 @@ export default function App() {
   };
 
   const syncOfflineOperations = async () => {
+    if (isSyncingOfflineRef.current) return;
     const queue = JSON.parse(localStorage.getItem('unsynced_ops') || '[]');
     if (queue.length === 0) return;
 
-    console.log(`🔄 Syncing ${queue.length} offline operations to MongoDB server...`);
-    let failedOps = [];
-    const workingQueue = [...queue];
+    isSyncingOfflineRef.current = true;
+    try {
+      console.log(`🔄 Syncing ${queue.length} offline operations to MongoDB server...`);
+      let failedOps = [];
+      const workingQueue = [...queue];
 
     for (let i = 0; i < workingQueue.length; i++) {
       const op = workingQueue[i];
@@ -582,7 +596,10 @@ export default function App() {
       }
     }
 
-    safeSetLocalStorage('unsynced_ops', failedOps);
+      safeSetLocalStorage('unsynced_ops', failedOps);
+    } finally {
+      isSyncingOfflineRef.current = false;
+    }
   };
 
   // ==========================================
@@ -717,94 +734,33 @@ export default function App() {
     }
   };
 
-  // MS Excel HTML Table Exporter
-  const exportToExcel = (headers, rows, filename) => {
-    const htmlContent = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <meta http-equiv="content-type" content="text/html; charset=UTF-8">
-        <!--[if gte mso 9]>
-        <xml>
-          <x:ExcelWorkbook>
-            <x:ExcelWorksheets>
-              <x:ExcelWorksheet>
-                <x:Name>Ledger Report</x:Name>
-                <x:WorksheetOptions>
-                  <x:DisplayGridlines/>
-                </x:WorksheetOptions>
-              </x:ExcelWorksheet>
-            </x:ExcelWorksheets>
-          </x:ExcelWorkbook>
-        </xml>
-        <![endif]-->
-      </head>
-      <body>
-        <table border="1">
-          <thead>
-            <tr style="background-color: #10b981; color: white; font-weight: bold;">
-              ${headers.map(h => `<th>${h}</th>`).join('')}
-            </tr>
-          </thead>
-          <tbody>
-            ${rows.map(row => `<tr>${row.map(cell => `<td>${String(cell)}</td>`).join('')}</tr>`).join('')}
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `;
-
-    const blob = new Blob([htmlContent], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', filename);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  // Exporter for Standard Ledger
+  // Exporter for Standard Ledger (XSS-safe & timezone-safe)
   const handleLedgerExport = (range, startDate, endDate) => {
-    let toExport = [...ledgerTransactionsToDisplay];
-    const now = new Date();
-
-    if (range === 'monthly') {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      toExport = toExport.filter(t => new Date(t.date) >= startOfMonth);
-    } else if (range === 'quarterly') {
-      const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
-      const startOfQuarter = new Date(now.getFullYear(), quarterStartMonth, 1);
-      toExport = toExport.filter(t => new Date(t.date) >= startOfQuarter);
-    } else if (range === 'yearly') {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      toExport = toExport.filter(t => new Date(t.date) >= startOfYear);
-    } else if (range === 'custom') {
-      const start = new Date(startDate);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(endDate);
-      end.setHours(23, 59, 59, 999);
-      toExport = toExport.filter(t => {
-        const d = new Date(t.date);
-        return d >= start && d <= end;
-      });
-    }
+    const toExport = ledgerTransactionsToDisplay.filter(t =>
+      matchesDateRange(t.date || t.createdAt, range, startDate, endDate)
+    );
 
     if (toExport.length === 0) {
-      alert(`No ledger records found in the specified range.`);
+      triggerNotification('No ledger records found in the specified range.', 'info');
       return;
     }
 
     const headers = ['Date', 'Description', 'Category', 'Type', 'Amount (INR)'];
     const rows = toExport.map(t => [
-      new Date(t.date).toLocaleDateString('en-IN'),
+      toLocalDateString(t.date || t.createdAt),
       t.description,
       t.category,
       t.type,
       t.amount
     ]);
 
-    exportToExcel(headers, rows, `wellmora_ledger_${range}.xls`);
+    exportTableToExcel({
+      headers,
+      rows,
+      filename: `wellmora_ledger_${range}.xls`,
+      sheetName: 'Ledger Report',
+      title: 'Wellmora Enterprise - Expenses & Cash Ledger'
+    });
   };
 
   // ==========================================
@@ -853,11 +809,73 @@ export default function App() {
 
   const handleBankSubmit = async (formData) => {
     try {
+      const isAtmOrSync =
+        formData.type === 'ATM Withdrawal' ||
+        (formData.type === 'Withdrawal' && formData.syncToCash);
+      const shouldSyncCash =
+        !editingBankTransaction &&
+        isAtmOrSync &&
+        formData.status === 'Completed' &&
+        Number(formData.amount) > 0;
+
+      let linkedCashId = null;
+
+      // Create linked Cash-in-Hand Credit entry BEFORE saving bank entry when online so IDs stay linked
+      if (shouldSyncCash) {
+        const cashTransactionData = {
+          date: formData.date || getTodayLocalDate(),
+          description: formData.description
+            ? `ATM Cash Withdrawal (${formData.description}) - ${formData.bankName}`
+            : `ATM Cash Withdrawal from ${formData.bankName} (${formData.accountNumber || 'Bank'})`,
+          category: 'ATM Cash Withdrawal',
+          type: 'Credit',
+          amount: Number(formData.amount),
+          isHandCash: true
+        };
+        try {
+          const txRes = await fetchWithTimeout(`${API_BASE_URL}/transactions`, {
+            method: 'POST',
+            body: JSON.stringify(cashTransactionData)
+          });
+          if (txRes.status === 401) {
+            handleLogout();
+            triggerNotification('Session expired. Please log in again.', 'error');
+            return;
+          }
+          if (txRes.ok) {
+            const savedCashTx = await safeJsonFetch(txRes);
+            if (savedCashTx && savedCashTx._id) {
+              linkedCashId = savedCashTx._id;
+              setTransactions(prev => {
+                const newL = [savedCashTx, ...prev];
+                safeSetLocalStorage('cached_transactions', newL);
+                return newL;
+              });
+            }
+          }
+        } catch (cashErr) {
+          if (!navigator.onLine || cashErr.name === 'AbortError' || (cashErr.message && cashErr.message.includes('Failed to fetch'))) {
+            const localCash = { ...cashTransactionData, _id: `local_${Date.now()}_cash`, createdAt: new Date().toISOString() };
+            setTransactions(prev => {
+              const newL = [localCash, ...prev];
+              safeSetLocalStorage('cached_transactions', newL);
+              return newL;
+            });
+            queueSyncOperation('ADD', 'ledger', localCash);
+          }
+        }
+      }
+
+      const bankPayload = {
+        ...formData,
+        ...(linkedCashId ? { linkedCashTransactionId: linkedCashId } : {})
+      };
+
       if (editingBankTransaction) {
         try {
           const response = await fetchWithTimeout(`${API_BASE_URL}/bank-transactions/${editingBankTransaction._id}`, {
             method: 'PUT',
-            body: JSON.stringify(formData)
+            body: JSON.stringify(bankPayload)
           });
           if (response.status === 401) {
             handleLogout();
@@ -875,11 +893,14 @@ export default function App() {
             safeSetLocalStorage('cached_bankTransactions', newL);
             return newL;
           });
+          if (editingBankTransaction.linkedCashTransactionId) {
+            fetchTransactions();
+          }
           triggerNotification('Bank record updated successfully in MongoDB!', 'success');
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             console.warn('Network bank submit failed, queuing offline:', err);
-            const updatedLocally = { ...editingBankTransaction, ...formData, updatedAt: new Date().toISOString() };
+            const updatedLocally = { ...editingBankTransaction, ...bankPayload, updatedAt: new Date().toISOString() };
             setBankTransactions(prev => {
               const newL = prev.map(t => t._id === editingBankTransaction._id ? updatedLocally : t);
               safeSetLocalStorage('cached_bankTransactions', newL);
@@ -895,7 +916,7 @@ export default function App() {
         try {
           const response = await fetchWithTimeout(`${API_BASE_URL}/bank-transactions`, {
             method: 'POST',
-            body: JSON.stringify(formData)
+            body: JSON.stringify(bankPayload)
           });
           if (response.status === 401) {
             handleLogout();
@@ -913,11 +934,15 @@ export default function App() {
             safeSetLocalStorage('cached_bankTransactions', newL);
             return newL;
           });
-          triggerNotification('Bank record saved directly to MongoDB!', 'success');
+          if (shouldSyncCash) {
+            triggerNotification(`Bank entry saved & ₹${formData.amount} synced to Cash Ledger!`, 'success');
+          } else {
+            triggerNotification('Bank record saved directly to MongoDB!', 'success');
+          }
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             console.warn('Network bank submit failed, queuing offline:', err);
-            const localNew = { ...formData, _id: `local_${Date.now()}`, date: formData.date || new Date().toISOString(), createdAt: new Date().toISOString() };
+            const localNew = { ...bankPayload, _id: `local_${Date.now()}`, date: bankPayload.date || new Date().toISOString(), createdAt: new Date().toISOString() };
             setBankTransactions(prev => {
               const newL = [localNew, ...prev];
               safeSetLocalStorage('cached_bankTransactions', newL);
@@ -929,24 +954,6 @@ export default function App() {
             throw err;
           }
         }
-      }
-
-      // Auto-Sync to Cash Ledger (Cash-in-Hand Credit) if syncToCash is active
-      const isAtmOrSync = formData.syncToCash || formData.type === 'ATM Withdrawal' || (formData.type === 'Withdrawal' && formData.syncToCash);
-      if (isAtmOrSync && !editingBankTransaction && Number(formData.amount) > 0) {
-        const cashTransactionData = {
-          date: formData.date || new Date().toISOString().split('T')[0],
-          description: formData.description 
-            ? `ATM Cash Withdrawal (${formData.description}) - ${formData.bankName}`
-            : `ATM Cash Withdrawal from ${formData.bankName} (${formData.accountNumber || 'Bank'})`,
-          category: 'ATM Cash Withdrawal',
-          type: 'Credit', // Cash Credit (Cash In)
-          amount: Number(formData.amount),
-          isHandCash: true
-        };
-
-        handleLedgerSubmit(cashTransactionData);
-        triggerNotification(`Bank entry saved & ₹${formData.amount} auto-synced to Cash Ledger!`, 'success');
       }
 
       setIsBankFormOpen(false);
@@ -1421,6 +1428,7 @@ export default function App() {
     } catch (err) {
       console.error('Wholesale submit error:', err);
       triggerNotification(err.message || 'Error saving wholesale entry', 'error');
+      throw err;
     }
   };
 
@@ -1440,7 +1448,6 @@ export default function App() {
         return;
       }
       if (response.status === 404) {
-        // Fallback: update paid & pending amount on transaction directly
         const prevPaid = Number(purchase?.paidAmount) || 0;
         const addPay = Number(payData.paymentAmount) || 0;
         const newPaid = prevPaid + addPay;
@@ -1452,7 +1459,8 @@ export default function App() {
           amount: newPaid,
           paidAmount: newPaid,
           pendingAmount: newPending,
-          paymentStatus: newStatus
+          paymentStatus: newStatus,
+          isHandCash: (payData.paymentMode || '').toLowerCase().includes('cash')
         };
 
         const txRes = await fetchWithTimeout(`${API_BASE_URL}/transactions/${targetTxId}`, {
@@ -1468,7 +1476,7 @@ export default function App() {
           const txErr = await safeJsonFetch(txRes);
           throw new Error(txErr?.message || `Failed to record payment (HTTP ${txRes.status})`);
         }
-        updated = { ...(purchase || {}), ...fallbackUpdate, updatedAt: new Date().toISOString() };
+        updated = { ...(purchase || {}), ...fallbackUpdate, paymentMode: payData.paymentMode || purchase?.paymentMode, updatedAt: new Date().toISOString() };
       } else if (!response.ok) {
         const errData = await safeJsonFetch(response);
         throw new Error(errData?.message || 'Failed to record payment');
@@ -1483,20 +1491,48 @@ export default function App() {
         return newL;
       });
 
-      // Update in transactions state
+      const isCashMode = (updated.paymentMode || payData.paymentMode || '').toLowerCase().includes('cash');
       setTransactions(prev => {
-        const newT = prev.map(t => {
-          if (t.wholesalePurchaseId === updated._id || (updated.linkedTransactionId && t._id === updated.linkedTransactionId)) {
-            return {
-              ...t,
-              amount: updated.paidAmount,
-              paidAmount: updated.paidAmount,
-              pendingAmount: updated.pendingAmount,
-              paymentStatus: updated.paymentStatus
-            };
-          }
-          return t;
-        });
+        const hasLinked = prev.some(t => t.wholesalePurchaseId === updated._id || (updated.linkedTransactionId && t._id === updated.linkedTransactionId));
+        let newT;
+        if (hasLinked) {
+          newT = prev.map(t => {
+            if (t.wholesalePurchaseId === updated._id || (updated.linkedTransactionId && t._id === updated.linkedTransactionId)) {
+              return {
+                ...t,
+                amount: updated.paidAmount,
+                paidAmount: updated.paidAmount,
+                pendingAmount: updated.pendingAmount,
+                paymentStatus: updated.paymentStatus,
+                isHandCash: isCashMode
+              };
+            }
+            return t;
+          });
+        } else {
+          const displaySeller = (updated.sellerName === 'Other' && updated.customSellerName)
+            ? updated.customSellerName
+            : updated.sellerName;
+          newT = [{
+            _id: updated.linkedTransactionId || `wp_tx_${updated._id}`,
+            date: updated.date,
+            description: formatWholesaleLedgerDescription(displaySeller, cleanWholesaleDescription(updated.description), updated.quantity, updated.unitPrice),
+            category: 'Purchase',
+            type: 'Debit',
+            amount: updated.paidAmount,
+            isHandCash: isCashMode,
+            isWholesalePurchase: true,
+            sellerName: displaySeller,
+            quantity: updated.quantity,
+            unitPrice: updated.unitPrice,
+            totalAmount: updated.totalAmount,
+            paidAmount: updated.paidAmount,
+            pendingAmount: updated.pendingAmount,
+            paymentStatus: updated.paymentStatus,
+            billNumber: updated.billNumber || '',
+            wholesalePurchaseId: updated._id
+          }, ...prev];
+        }
         safeSetLocalStorage('cached_transactions', newT);
         return newT;
       });
@@ -1506,6 +1542,31 @@ export default function App() {
     } catch (err) {
       console.error('Record payment error:', err);
       triggerNotification(err.message || 'Error recording payment', 'error');
+      throw err;
+    }
+  };
+
+  const handleWholesaleSettleSeller = async (sellerName, paymentMode = 'Cash', notes = '') => {
+    try {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/wholesale-purchases/settle-seller`, {
+        method: 'POST',
+        body: JSON.stringify({ sellerName, paymentMode, notes })
+      });
+      if (response.status === 401) {
+        handleLogout();
+        triggerNotification('Session expired. Please log in again.', 'error');
+        return;
+      }
+      const data = await safeJsonFetch(response);
+      if (!response.ok) {
+        throw new Error(data?.message || `Failed to settle balance for ${sellerName}`);
+      }
+      await Promise.all([fetchWholesalePurchases(), fetchTransactions()]);
+      triggerNotification(data?.message || `Settled pending balance for ${sellerName}!`, 'success');
+    } catch (err) {
+      console.error('Settle seller error:', err);
+      triggerNotification(err.message || 'Error settling seller balance', 'error');
+      throw err;
     }
   };
 
@@ -1527,26 +1588,35 @@ export default function App() {
           ? 'wholesale-purchases'
           : 'partner-flows';
 
+    let deletedOffline = false;
     try {
       if (deletingTransaction._id && !deletingTransaction._id.startsWith('local_')) {
-        let response = await fetchWithTimeout(`${API_BASE_URL}/${urlSegment}/${deletingTransaction._id}`, {
-          method: 'DELETE'
-        });
-        if (response.status === 401) {
-          handleLogout();
-          triggerNotification('Session expired. Please log in again.', 'error');
-          return;
-        }
-        if (response.status === 404 && deletingType === 'wholesale') {
-          // If wholesale-purchases endpoint is not yet on server, delete linked transaction directly
-          const targetTxId = deletingTransaction.linkedTransactionId || deletingTransaction._id;
-          response = await fetchWithTimeout(`${API_BASE_URL}/transactions/${targetTxId}`, {
+        try {
+          let response = await fetchWithTimeout(`${API_BASE_URL}/${urlSegment}/${deletingTransaction._id}`, {
             method: 'DELETE'
           });
-        }
-        if (!response.ok && response.status !== 404) {
-          const errData = await safeJsonFetch(response);
-          throw new Error(errData?.message || `Failed to remove entry (HTTP ${response.status})`);
+          if (response.status === 401) {
+            handleLogout();
+            triggerNotification('Session expired. Please log in again.', 'error');
+            return;
+          }
+          if (response.status === 404 && deletingType === 'wholesale') {
+            const targetTxId = deletingTransaction.linkedTransactionId || deletingTransaction._id;
+            response = await fetchWithTimeout(`${API_BASE_URL}/transactions/${targetTxId}`, {
+              method: 'DELETE'
+            });
+          }
+          if (!response.ok && response.status !== 404) {
+            const errData = await safeJsonFetch(response);
+            throw new Error(errData?.message || `Failed to remove entry (HTTP ${response.status})`);
+          }
+        } catch (netErr) {
+          if (!navigator.onLine || netErr.name === 'AbortError' || (netErr.message && netErr.message.includes('Failed to fetch'))) {
+            queueSyncOperation('DELETE', deletingType, deletingTransaction);
+            deletedOffline = true;
+          } else {
+            throw netErr;
+          }
         }
       } else {
         // Local temporary item: remove from offline queue if queued
@@ -1569,13 +1639,19 @@ export default function App() {
           safeSetLocalStorage('cached_bankTransactions', newL);
           return newL;
         });
+        if (deletingTransaction.linkedCashTransactionId) {
+          setTransactions(prev => {
+            const newL = prev.filter(t => t._id !== deletingTransaction.linkedCashTransactionId);
+            safeSetLocalStorage('cached_transactions', newL);
+            return newL;
+          });
+        }
       } else if (deletingType === 'wholesale') {
         setWholesalePurchases(prev => {
           const newL = prev.filter(p => p._id !== deletingTransaction._id);
           safeSetLocalStorage('cached_wholesalePurchases', newL);
           return newL;
         });
-        // Also remove linked transaction in ledger
         setTransactions(prev => {
           const newL = prev.filter(t => t.wholesalePurchaseId !== deletingTransaction._id && t._id !== deletingTransaction.linkedTransactionId);
           safeSetLocalStorage('cached_transactions', newL);
@@ -1588,7 +1664,12 @@ export default function App() {
           return newL;
         });
       }
-      triggerNotification('Record deleted successfully from MongoDB!', 'success');
+      triggerNotification(
+        deletedOffline
+          ? 'Deleted locally offline. Will sync removal to MongoDB when connected.'
+          : 'Record deleted successfully from MongoDB!',
+        deletedOffline ? 'info' : 'success'
+      );
       setDeletingTransaction(null);
     } catch (err) {
       console.error('Delete error:', err);
@@ -1683,53 +1764,14 @@ export default function App() {
 
     return sorted.filter(t => {
       const matchesSearch = (t.description || '').toLowerCase().includes(search.toLowerCase()) ||
-        (t.category || '').toLowerCase().includes(search.toLowerCase());
+        (t.category || '').toLowerCase().includes(search.toLowerCase()) ||
+        (t.sellerName || '').toLowerCase().includes(search.toLowerCase());
       const matchesType = filterType === 'All' || t.type === filterType;
       const matchesCategory = filterCategory === 'All' || t.category === filterCategory;
 
       if (!matchesSearch || !matchesType || !matchesCategory) return false;
 
-      const rawDate = t.date || t.createdAt;
-      if (!rawDate) return true;
-
-      const dateStr = String(rawDate).split('T')[0];
-      const itemDate = new Date(dateStr + 'T12:00:00Z');
-      if (isNaN(itemDate.getTime())) return true;
-
-      const now = new Date();
-      const todayNoon = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12, 0, 0));
-
-      if (ledgerDateRange === 'today') {
-        return itemDate.getUTCFullYear() === todayNoon.getUTCFullYear() &&
-          itemDate.getUTCMonth() === todayNoon.getUTCMonth() &&
-          itemDate.getUTCDate() === todayNoon.getUTCDate();
-      } else if (ledgerDateRange === 'week') {
-        const oneWeekAgo = new Date(todayNoon);
-        oneWeekAgo.setUTCDate(todayNoon.getUTCDate() - 7);
-        return itemDate >= oneWeekAgo;
-      } else if (ledgerDateRange === 'month') {
-        const startOfMonth = new Date(Date.UTC(todayNoon.getUTCFullYear(), todayNoon.getUTCMonth(), 1));
-        return itemDate >= startOfMonth;
-      } else if (ledgerDateRange === 'quarter') {
-        const quarterStartMonth = Math.floor(todayNoon.getUTCMonth() / 3) * 3;
-        const startOfQuarter = new Date(Date.UTC(todayNoon.getUTCFullYear(), quarterStartMonth, 1));
-        return itemDate >= startOfQuarter;
-      } else if (ledgerDateRange === 'year') {
-        const startOfYear = new Date(Date.UTC(todayNoon.getUTCFullYear(), 0, 1));
-        return itemDate >= startOfYear;
-      } else if (ledgerDateRange === 'custom') {
-        if (ledgerStartDate) {
-          const s = new Date(ledgerStartDate + 'T00:00:00Z');
-          if (itemDate < s) return false;
-        }
-        if (ledgerEndDate) {
-          const e = new Date(ledgerEndDate + 'T23:59:59Z');
-          if (itemDate > e) return false;
-        }
-        return true;
-      }
-
-      return true;
+      return matchesDateRange(t.date || t.createdAt, ledgerDateRange, ledgerStartDate, ledgerEndDate);
     });
   }, [ledgerTransactionsToDisplay, search, filterType, filterCategory, ledgerDateRange, ledgerStartDate, ledgerEndDate]);
 
@@ -1754,7 +1796,7 @@ export default function App() {
             className="p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer transition-colors active:scale-95"
             title="Clear Cache & Force Refresh Live Data"
           >
-            <RefreshCw size={17} className={loadingLedger || loadingBank || loadingPartner ? 'animate-spin text-emerald-500' : 'text-slate-600 dark:text-slate-300'} />
+            <RefreshCw size={17} className={loadingLedger || loadingBank || loadingPartner || loadingWholesale ? 'animate-spin text-emerald-500' : 'text-slate-600 dark:text-slate-300'} />
           </button>
 
           <button
@@ -1794,6 +1836,7 @@ export default function App() {
         toggleTheme={toggleTheme}
         authUser={authUser}
         onOpenAuth={() => setIsAuthModalOpen(true)}
+        onOpenChangePassword={() => setIsChangePasswordOpen(true)}
         onLogout={handleLogout}
       />
 
@@ -1833,8 +1876,8 @@ export default function App() {
                 onDeleteLedger={handleDeleteLedgerItem}
                 onEditBank={(t) => { setEditingBankTransaction(t); setIsBankFormOpen(true); }}
                 onDeleteBank={(t) => handleDeleteTrigger(t, 'bank')}
-                onEditWholesale={(p) => { setEditingWholesalePurchase(p); setIsWholesaleFormOpen(true); }}
-                onDeleteWholesale={(p) => handleDeleteTrigger(p, 'wholesale')}
+                onEditWholesale={handleEditLedgerItem}
+                onDeleteWholesale={handleDeleteLedgerItem}
                 onRefresh={() => refreshAllData(false)}
                 loading={loadingLedger || loadingBank || loadingWholesale}
               />
@@ -1852,6 +1895,7 @@ export default function App() {
                   onEditClick={(p) => { setEditingWholesalePurchase(p); setIsWholesaleFormOpen(true); }}
                   onDeleteClick={(p) => handleDeleteTrigger(p, 'wholesale')}
                   onQuickPayClick={(p) => setPayingWholesalePurchase(p)}
+                  onSettleSeller={handleWholesaleSettleSeller}
                 />
               </div>
             )}
@@ -1998,6 +2042,8 @@ export default function App() {
                   transactions={transactions}
                   bankTransactions={bankTransactions}
                   partnerTransactions={partnerTransactions}
+                  wholesalePurchases={wholesalePurchases}
+                  apiBaseUrl={API_BASE_URL}
                 />
               </div>
             )}
@@ -2069,6 +2115,14 @@ export default function App() {
         onClose={() => setIsAuthModalOpen(false)}
         onAuthSuccess={handleAuthSuccess}
         apiBaseUrl={API_BASE_URL}
+      />
+
+      {/* Change Password Modal */}
+      <ChangePasswordModal
+        isOpen={isChangePasswordOpen}
+        onClose={() => setIsChangePasswordOpen(false)}
+        apiBaseUrl={API_BASE_URL}
+        onSuccess={(msg) => triggerNotification(msg, 'success')}
       />
 
       {/* Toast Notifications */}

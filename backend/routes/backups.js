@@ -35,36 +35,63 @@ export const savePersistedBackupSettings = async (settings) => {
 };
 
 /**
- * SSRF Protection: Validate target webhook URL against loopback, private ranges, and metadata IPs
+ * SSRF Protection: Validate target webhook URL against loopback, private ranges, CGNAT, IPv6 local, and metadata IPs
  */
 export const isSafeWebhookUrl = (urlString) => {
   try {
     if (!urlString || typeof urlString !== 'string') return false;
     const parsed = new URL(urlString);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
 
-    const hostname = parsed.hostname.toLowerCase();
-    // Block localhost, metadata services, and local loopback
+    const rawHost = parsed.hostname.toLowerCase();
+    const hostname = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
+
     if (
       hostname === 'localhost' ||
-      hostname === '127.0.0.1' ||
-      hostname === '0.0.0.0' ||
-      hostname === '::1' ||
-      hostname === '169.254.169.254' ||
+      hostname === 'ip6-localhost' ||
+      hostname === 'ip6-loopback' ||
+      hostname.endsWith('.localhost') ||
       hostname.endsWith('.internal') ||
       hostname.endsWith('.local')
     ) {
       return false;
     }
 
-    // Block private RFC 1918 IP addresses
-    const ipv4Regex = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-    const match = hostname.match(ipv4Regex);
-    if (match) {
-      const [_, o1, o2] = match.map(Number);
-      if (o1 === 10) return false;
-      if (o1 === 172 && o2 >= 16 && o2 <= 31) return false;
-      if (o1 === 192 && o2 === 168) return false;
+    // Block integer/hex/octal obfuscated IPv4 hostnames (e.g. 2130706433 or 0x7f000001)
+    if (/^\d+$/.test(hostname) || /^0x[0-9a-f]+$/i.test(hostname)) {
+      return false;
+    }
+
+    // Check dotted IPv4 (including octal/hex octets)
+    const ipv4Match = hostname.match(/^([^.]+)\.([^.]+)\.([^.]+)\.([^.]+)$/);
+    if (ipv4Match && ipv4Match.slice(1).every(p => /^(0x[0-9a-f]+|0[0-7]*|\d+)$/i.test(p))) {
+      const octets = ipv4Match.slice(1).map(p => (p.startsWith('0x') ? parseInt(p, 16) : (p.startsWith('0') && p.length > 1 ? parseInt(p, 8) : Number(p))));
+      if (octets.some(o => Number.isNaN(o) || o < 0 || o > 255)) return false;
+      const [o1, o2] = octets;
+      if (o1 === 0) return false; // 0.0.0.0/8
+      if (o1 === 10) return false; // 10.0.0.0/8
+      if (o1 === 127) return false; // 127.0.0.0/8 loopback
+      if (o1 === 100 && o2 >= 64 && o2 <= 127) return false; // 100.64.0.0/10 CGNAT
+      if (o1 === 169 && o2 === 254) return false; // 169.254.0.0/16 link-local / cloud metadata
+      if (o1 === 172 && o2 >= 16 && o2 <= 31) return false; // 172.16.0.0/12
+      if (o1 === 192 && o2 === 168) return false; // 192.168.0.0/16
+      if (o1 >= 224) return false; // multicast / reserved
+    }
+
+    // Check IPv6 loopback, link-local, unique-local, IPv4-mapped addresses
+    if (hostname.includes(':')) {
+      const norm = hostname.toLowerCase();
+      if (
+        norm === '::' ||
+        norm === '::1' ||
+        norm.startsWith('::ffff:') ||
+        norm.startsWith('fe80:') ||
+        norm.startsWith('fc') ||
+        norm.startsWith('fd')
+      ) {
+        return false;
+      }
     }
 
     return true;
@@ -112,7 +139,9 @@ router.post('/create', async (req, res, next) => {
           await fetch(settings.cloudWebhookUrl, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(payload),
+            redirect: 'error',
+            signal: AbortSignal.timeout(10000)
           });
         } catch (err) {
           console.error('Cloud webhook backup upload failed:', err.message);
@@ -152,7 +181,7 @@ router.post('/restore', async (req, res, next) => {
   try {
     const { filename, backupPayload, confirmPassword } = req.body;
 
-    if (!confirmPassword) {
+    if (!confirmPassword || typeof confirmPassword !== 'string') {
       return res.status(403).json({ message: 'Administrative password confirmation is required to restore database.' });
     }
 
@@ -171,8 +200,11 @@ router.post('/restore', async (req, res, next) => {
       return res.json({ message: 'Database restored successfully from uploaded data payload', counts });
     }
 
-    if (filename) {
+    if (filename && typeof filename === 'string') {
       const safeFilename = path.basename(filename);
+      if (!safeFilename.endsWith('.json')) {
+        return res.status(400).json({ message: 'Backup filename must be a .json file' });
+      }
       const filePath = path.join(BACKUPS_DIR, safeFilename);
       await restoreBackup(filePath);
       return res.json({ message: `Database restored successfully from ${safeFilename}` });

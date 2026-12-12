@@ -96,7 +96,7 @@ const apiLimiter = rateLimit({
   max: 2000, // High throughput limit for multi-device sync
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => req.method === 'GET', // Allow GET read calls without rate-limiting blocks
+  skip: (req) => req.method === 'GET' || req.originalUrl.startsWith('/api/auth') || req.originalUrl.startsWith('/auth'),
   message: { message: 'Too many requests from this IP, please try again after 15 minutes.' }
 });
 
@@ -108,7 +108,6 @@ const authLimiter = rateLimit({
   message: { message: 'Too many login attempts. Please try again after 15 minutes.' }
 });
 
-app.use('/api/', apiLimiter);
 app.use('/api/auth', authLimiter);
 app.use('/auth', authLimiter);
 
@@ -220,7 +219,10 @@ mongoose.connect(MONGODB_URI)
         const currentHours = String(now.getHours()).padStart(2, '0');
         const currentMinutes = String(now.getMinutes()).padStart(2, '0');
         const currentTimeStr = `${currentHours}:${currentMinutes}`;
-        const todayDateStr = now.toISOString().split('T')[0];
+        const localYear = now.getFullYear();
+        const localMonth = String(now.getMonth() + 1).padStart(2, '0');
+        const localDay = String(now.getDate()).padStart(2, '0');
+        const todayDateStr = `${localYear}-${localMonth}-${localDay}`;
         const minuteKey = `${todayDateStr}_${currentTimeStr}`;
 
         if (config.scheduleTime === currentTimeStr && lastSentDigestMinute !== minuteKey) {

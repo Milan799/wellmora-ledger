@@ -71,10 +71,11 @@ router.post('/register', async (req, res) => {
 // POST /api/auth/login - Authenticate user credentials
 router.post('/login', async (req, res) => {
   try {
-    const { username, email, password } = req.body;
-    const identifier = (username || email || '').trim();
+    const { username, email, password } = req.body || {};
+    const rawIdentifier = typeof username === 'string' ? username : (typeof email === 'string' ? email : '');
+    const identifier = rawIdentifier.trim();
 
-    if (!identifier || !password) {
+    if (!identifier || typeof password !== 'string' || !password) {
       return res.status(400).json({ message: 'Username and password are required.' });
     }
 
@@ -123,6 +124,41 @@ router.get('/me', verifyToken, async (req, res) => {
       email: req.user.email
     }
   });
+});
+
+// POST /api/auth/change-password - Securely update current user password
+router.post('/change-password', verifyToken, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      return res.status(400).json({ message: 'Current password is required.' });
+    }
+    if (typeof newPassword !== 'string' || newPassword.length < 8) {
+      return res.status(400).json({ message: 'New password must be at least 8 characters long.' });
+    }
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ message: 'New password must be different from your current password.' });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!user) {
+      return res.status(404).json({ message: 'User account not found.' });
+    }
+
+    const isMatch = await bcrypt.compare(currentPassword, user.password);
+    if (!isMatch) {
+      return res.status(403).json({ message: 'Current password is incorrect.' });
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    user.password = await bcrypt.hash(newPassword, salt);
+    await user.save();
+
+    res.json({ message: 'Password updated successfully.' });
+  } catch (error) {
+    res.status(500).json({ message: 'Error updating password', error: error.message });
+  }
 });
 
 export default router;

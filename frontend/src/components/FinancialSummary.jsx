@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   TrendingUp, 
   TrendingDown, 
@@ -6,91 +6,110 @@ import {
   Users2, 
   Wallet, 
   BarChart3,
-  Calendar
+  Calendar,
+  ShieldCheck,
+  AlertTriangle,
+  Clock,
+  RefreshCw
 } from 'lucide-react';
 import InteractiveDonutChart from './InteractiveDonutChart';
 import ExportDropdown from './ExportDropdown';
+import { matchesDateRange, isInternalTransferCategory, exportTableToExcel } from '../utils/helpers';
 
-export default function FinancialSummary({ transactions = [], bankTransactions = [], partnerTransactions = [] }) {
+export default function FinancialSummary({
+  transactions = [],
+  bankTransactions = [],
+  partnerTransactions = [],
+  wholesalePurchases = [],
+  apiBaseUrl = ''
+}) {
   const [dateRange, setDateRange] = useState('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [auditReport, setAuditReport] = useState(null);
+  const [loadingAudit, setLoadingAudit] = useState(false);
 
-  // Date filtering helper
-  const filterByDate = (list) => {
-    return list.filter(t => {
-      const itemDate = new Date(t.date || t.createdAt);
-      if (isNaN(itemDate.getTime())) return true;
-      const now = new Date();
-
-      if (dateRange === 'today') {
-        return itemDate.getDate() === now.getDate() &&
-          itemDate.getMonth() === now.getMonth() &&
-          itemDate.getFullYear() === now.getFullYear();
-      } else if (dateRange === 'week') {
-        const oneWeekAgo = new Date();
-        oneWeekAgo.setDate(now.getDate() - 7);
-        return itemDate >= oneWeekAgo;
-      } else if (dateRange === 'month') {
-        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-        return itemDate >= startOfMonth;
-      } else if (dateRange === 'quarter') {
-        const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
-        const startOfQuarter = new Date(now.getFullYear(), quarterStartMonth, 1);
-        return itemDate >= startOfQuarter;
-      } else if (dateRange === 'year') {
-        const startOfYear = new Date(now.getFullYear(), 0, 1);
-        return itemDate >= startOfYear;
-      } else if (dateRange === 'custom') {
-        if (startDate) {
-          const s = new Date(startDate);
-          s.setHours(0, 0, 0, 0);
-          if (itemDate < s) return false;
-        }
-        if (endDate) {
-          const e = new Date(endDate);
-          e.setHours(23, 59, 59, 999);
-          if (itemDate > e) return false;
-        }
-        return true;
+  const fetchReconciliationAudit = async () => {
+    if (!apiBaseUrl) return;
+    setLoadingAudit(true);
+    try {
+      const token = localStorage.getItem('authToken');
+      const res = await fetch(`${apiBaseUrl}/reports/reconciliation?_t=${Date.now()}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAuditReport(data);
       }
-      return true;
-    });
+    } catch (err) {
+      console.warn('Reconciliation audit fetch failed:', err.message);
+    } finally {
+      setLoadingAudit(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchReconciliationAudit();
+  }, [transactions.length, bankTransactions.length, wholesalePurchases.length]);
+
+  // Date filtering helper (timezone-safe local YYYY-MM-DD)
+  const filterByDate = (list) => {
+    return list.filter(t => matchesDateRange(t.date || t.createdAt, dateRange, startDate, endDate));
   };
 
   const activeLedger = filterByDate(transactions);
   const activeBank = filterByDate(bankTransactions);
   const activePartner = filterByDate(partnerTransactions);
+  const activeWholesale = filterByDate(wholesalePurchases);
 
-  // 1. General Ledger & In Hand Cash Calculations
+  // 1. General Ledger & In Hand Cash Calculations (exclude internal transfers from Operating P&L)
   const ledgerInflow = activeLedger
-    .filter(t => t.type === 'Credit')
-    .reduce((sum, t) => sum + t.amount, 0);
+    .filter(t => t.type === 'Credit' && !isInternalTransferCategory(t.category))
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
   const ledgerOutflow = activeLedger
-    .filter(t => t.type === 'Debit')
-    .reduce((sum, t) => sum + t.amount, 0);
+    .filter(t => t.type === 'Debit' && !isInternalTransferCategory(t.category))
+    .reduce((sum, t) => {
+      if (t.isWholesalePurchase || t.wholesalePurchaseId) {
+        return sum + Number(t.paidAmount !== undefined ? t.paidAmount : t.amount || 0);
+      }
+      return sum + Number(t.amount || 0);
+    }, 0);
 
   const ledgerNet = ledgerInflow - ledgerOutflow;
 
+  // In-Hand Cash MUST include internal ATM Cash Withdrawal credits so physical cash balance is exact
   const inHandCashInflow = activeLedger
     .filter(t => t.isHandCash && t.type === 'Credit')
-    .reduce((sum, t) => sum + t.amount, 0);
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
   const inHandCashOutflow = activeLedger
     .filter(t => t.isHandCash && t.type === 'Debit')
-    .reduce((sum, t) => sum + t.amount, 0);
+    .reduce((sum, t) => {
+      if (t.isWholesalePurchase || t.wholesalePurchaseId) {
+        return sum + Number(t.paidAmount !== undefined ? t.paidAmount : t.amount || 0);
+      }
+      return sum + Number(t.amount || 0);
+    }, 0);
 
   const inHandCashNet = inHandCashInflow - inHandCashOutflow;
+
+  // Wholesale Accounts Payable (unpaid liability)
+  const wholesalePendingPayable = activeWholesale.reduce((sum, p) => {
+    const pend = p.pendingAmount !== undefined
+      ? Number(p.pendingAmount)
+      : Math.max(0, Number(p.totalAmount || 0) - Number(p.paidAmount || 0));
+    return sum + Math.max(0, pend);
+  }, 0);
 
   // 2. Bank Transactions Calculations
   const bankDeposits = activeBank
     .filter(t => t.type === 'Deposit' && t.status === 'Completed')
-    .reduce((sum, t) => sum + t.amount, 0);
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
   const bankWithdrawals = activeBank
     .filter(t => (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') && t.status === 'Completed')
-    .reduce((sum, t) => sum + t.amount, 0);
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
   const bankNet = bankDeposits - bankWithdrawals;
 
@@ -103,9 +122,9 @@ export default function FinancialSummary({ transactions = [], bankTransactions =
       bankAccountsMap[key] = { bankName: t.bankName, accountNumber: t.accountNumber, deposits: 0, withdrawals: 0 };
     }
     if (t.type === 'Deposit') {
-      bankAccountsMap[key].deposits += t.amount;
+      bankAccountsMap[key].deposits += Number(t.amount || 0);
     } else if (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') {
-      bankAccountsMap[key].withdrawals += t.amount;
+      bankAccountsMap[key].withdrawals += Number(t.amount || 0);
     }
   });
 
@@ -119,11 +138,11 @@ export default function FinancialSummary({ transactions = [], bankTransactions =
   // 3. Partner Money Flow Calculations
   const partnerContribution = activePartner
     .filter(t => t.type === 'Capital Contribution')
-    .reduce((sum, t) => sum + t.amount, 0);
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
   const partnerWithdrawal = activePartner
     .filter(t => t.type === 'Profit Withdrawal' || t.type === 'Share Distribution')
-    .reduce((sum, t) => sum + t.amount, 0);
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
   const partnerNet = partnerContribution - partnerWithdrawal;
 
@@ -138,10 +157,10 @@ export default function FinancialSummary({ transactions = [], bankTransactions =
     const flows = activePartner.filter(t => t.partnerName === name);
     const contributions = flows
       .filter(t => t.type === 'Capital Contribution')
-      .reduce((sum, t) => sum + t.amount, 0);
+      .reduce((sum, t) => sum + Number(t.amount || 0), 0);
     const withdrawals = flows
       .filter(t => t.type === 'Profit Withdrawal' || t.type === 'Share Distribution')
-      .reduce((sum, t) => sum + t.amount, 0);
+      .reduce((sum, t) => sum + Number(t.amount || 0), 0);
     return {
       name,
       contributions,
@@ -154,13 +173,19 @@ export default function FinancialSummary({ transactions = [], bankTransactions =
   const totalCombinedInflows = ledgerInflow + bankDeposits + partnerContribution;
   const totalCombinedOutflows = ledgerOutflow + bankWithdrawals + partnerWithdrawal;
   const totalNetLiquidAssets = inHandCashNet + bankNet;
+  const netWorthAfterPayables = totalNetLiquidAssets - wholesalePendingPayable;
 
-  // 5. Category-wise Spending (Ledger Debits)
+  // 5. Category-wise Spending (Operating Ledger Debits, excluding internal transfers)
   const categoryTotals = {};
   activeLedger
-    .filter(t => t.type === 'Debit')
+    .filter(t => t.type === 'Debit' && !isInternalTransferCategory(t.category))
     .forEach(t => {
-      categoryTotals[t.category] = (categoryTotals[t.category] || 0) + t.amount;
+      const amt = (t.isWholesalePurchase || t.wholesalePurchaseId)
+        ? Number(t.paidAmount !== undefined ? t.paidAmount : t.amount || 0)
+        : Number(t.amount || 0);
+      if (amt > 0) {
+        categoryTotals[t.category] = (categoryTotals[t.category] || 0) + amt;
+      }
     });
 
   const totalExpense = Object.values(categoryTotals).reduce((sum, val) => sum + val, 0);
@@ -217,93 +242,21 @@ export default function FinancialSummary({ transactions = [], bankTransactions =
     }).format(val);
   };
 
-  // MS Excel HTML Table Exporter for Summary
-  const exportToExcel = (headers, rows, filename) => {
-    const htmlContent = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <meta http-equiv="content-type" content="text/html; charset=UTF-8">
-        <!--[if gte mso 9]>
-        <xml>
-          <x:ExcelWorkbook>
-            <x:ExcelWorksheets>
-              <x:ExcelWorksheet>
-                <x:Name>Financial Summary</x:Name>
-                <x:WorksheetOptions>
-                  <x:DisplayGridlines/>
-                </x:WorksheetOptions>
-              </x:ExcelWorksheet>
-            </x:ExcelWorksheets>
-          </x:ExcelWorkbook>
-        </xml>
-        <![endif]-->
-      </head>
-      <body>
-        <h2 style="font-family: Arial; color: #4f46e5;">Wellmora Enterprise - Financial Summary Report</h2>
-        <table border="1" style="border-collapse: collapse; font-family: Arial; font-size: 12px;">
-          <thead>
-            <tr style="background-color: #6366f1; color: white; font-weight: bold;">
-              ${headers.map(h => `<th style="padding: 8px;">${h}</th>`).join('')}
-            </tr>
-          </thead>
-          <tbody>
-            ${rows.map(row => `<tr>${row.map(cell => `<td style="padding: 6px;">${String(cell)}</td>`).join('')}</tr>`).join('')}
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `;
-
-    const blob = new Blob([htmlContent], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', filename);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const handleFinancialSummaryExport = (range, startDateParam, endDateParam) => {
-    let activeL = [...transactions];
-    let activeB = [...bankTransactions];
-    let activeP = [...partnerTransactions];
-    const now = new Date();
-
-    if (range === 'monthly') {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      activeL = transactions.filter(t => new Date(t.date || t.createdAt) >= startOfMonth);
-      activeB = bankTransactions.filter(t => new Date(t.date || t.createdAt) >= startOfMonth);
-      activeP = partnerTransactions.filter(t => new Date(t.date || t.createdAt) >= startOfMonth);
-    } else if (range === 'quarterly') {
-      const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
-      const startOfQuarter = new Date(now.getFullYear(), quarterStartMonth, 1);
-      activeL = transactions.filter(t => new Date(t.date || t.createdAt) >= startOfQuarter);
-      activeB = bankTransactions.filter(t => new Date(t.date || t.createdAt) >= startOfQuarter);
-      activeP = partnerTransactions.filter(t => new Date(t.date || t.createdAt) >= startOfQuarter);
-    } else if (range === 'yearly') {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      activeL = transactions.filter(t => new Date(t.date || t.createdAt) >= startOfYear);
-      activeB = bankTransactions.filter(t => new Date(t.date || t.createdAt) >= startOfYear);
-      activeP = partnerTransactions.filter(t => new Date(t.date || t.createdAt) >= startOfYear);
-    } else if (range === 'custom') {
-      const start = new Date(startDateParam);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(endDateParam);
-      end.setHours(23, 59, 59, 999);
-      activeL = transactions.filter(t => { const d = new Date(t.date || t.createdAt); return d >= start && d <= end; });
-      activeB = bankTransactions.filter(t => { const d = new Date(t.date || t.createdAt); return d >= start && d <= end; });
-      activeP = partnerTransactions.filter(t => { const d = new Date(t.date || t.createdAt); return d >= start && d <= end; });
-    }
+    const activeL = transactions.filter(t => matchesDateRange(t.date || t.createdAt, range, startDateParam, endDateParam));
+    const activeB = bankTransactions.filter(t => matchesDateRange(t.date || t.createdAt, range, startDateParam, endDateParam));
+    const activeP = partnerTransactions.filter(t => matchesDateRange(t.date || t.createdAt, range, startDateParam, endDateParam));
+    const activeW = wholesalePurchases.filter(p => matchesDateRange(p.date || p.createdAt, range, startDateParam, endDateParam));
 
     const headers = ['Financial Metric', 'Value (INR)'];
-    const lIn = activeL.filter(t => t.type === 'Credit').reduce((sum, t) => sum + t.amount, 0);
-    const lOut = activeL.filter(t => t.type === 'Debit').reduce((sum, t) => sum + t.amount, 0);
-    const bIn = activeB.filter(t => t.type === 'Deposit' && t.status === 'Completed').reduce((sum, t) => sum + t.amount, 0);
-    const bOut = activeB.filter(t => (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') && t.status === 'Completed').reduce((sum, t) => sum + t.amount, 0);
-    const pIn = activeP.filter(t => t.type === 'Capital Contribution').reduce((sum, t) => sum + t.amount, 0);
-    const pOut = activeP.filter(t => t.type === 'Profit Withdrawal' || t.type === 'Share Distribution').reduce((sum, t) => sum + t.amount, 0);
+    const lIn = activeL.filter(t => t.type === 'Credit' && !isInternalTransferCategory(t.category)).reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const lOut = activeL.filter(t => t.type === 'Debit' && !isInternalTransferCategory(t.category)).reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const bIn = activeB.filter(t => t.type === 'Deposit' && t.status === 'Completed').reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const bOut = activeB.filter(t => (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') && t.status === 'Completed').reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const pIn = activeP.filter(t => t.type === 'Capital Contribution').reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const pOut = activeP.filter(t => t.type === 'Profit Withdrawal' || t.type === 'Share Distribution').reduce((sum, t) => sum + Number(t.amount || 0), 0);
+    const wPending = activeW.reduce((sum, p) => sum + Math.max(0, Number(p.pendingAmount ?? (Number(p.totalAmount || 0) - Number(p.paidAmount || 0)))), 0);
+
     const rows = [
       ['Total Combined Inflows', lIn + bIn + pIn],
       ['Total Combined Outflows', lOut + bOut + pOut],
@@ -313,12 +266,19 @@ export default function FinancialSummary({ transactions = [], bankTransactions =
       ['Bank Accounts Deposits', bIn],
       ['Bank Accounts Withdrawals & ATM', bOut],
       ['Bank Accounts Net Balance', bIn - bOut],
+      ['Wholesale Pending Payables', wPending],
       ['Partner Capital Contributions', pIn],
       ['Partner Profit Withdrawals', pOut],
-      ['Partner Net Equity', pIn - pOut],
+      ['Partner Net Equity', pIn - pOut]
     ];
 
-    exportToExcel(headers, rows, `wellmora_financial_summary_${range}.xls`);
+    exportTableToExcel({
+      headers,
+      rows,
+      filename: `wellmora_financial_summary_${range}.xls`,
+      sheetName: 'Financial Summary',
+      title: 'Wellmora Enterprise - Financial Summary Report'
+    });
   };
 
   return (
@@ -405,9 +365,11 @@ export default function FinancialSummary({ transactions = [], bankTransactions =
               In-Hand Cash ({formatCurrency(inHandCashNet)}) + Bank Balance ({formatCurrency(bankNet)}).
             </p>
           </div>
-          <div className="flex items-center gap-6 text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider border-t border-slate-200/50 dark:border-slate-800/50 pt-3 z-10">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[10px] font-bold text-slate-450 dark:text-slate-500 uppercase tracking-wider border-t border-slate-200/50 dark:border-slate-800/50 pt-3 z-10">
             <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Cash: {formatCurrency(inHandCashNet)}</span>
             <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span> Bank: {formatCurrency(bankNet)}</span>
+            <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Payables: {formatCurrency(wholesalePendingPayable)}</span>
+            <span className="flex items-center gap-1.5"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Net Worth: {formatCurrency(netWorthAfterPayables)}</span>
           </div>
         </div>
 
@@ -561,6 +523,79 @@ export default function FinancialSummary({ transactions = [], bankTransactions =
           )}
         </div>
       </div>
+
+      {/* Cross-Ledger Reconciliation & Payables Aging Audit */}
+      {auditReport && (
+        <div className="glass-panel rounded-2xl p-5 border border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-200/60 dark:border-slate-800/60">
+            <h3 className="text-xs font-black uppercase text-slate-900 dark:text-slate-100 tracking-wider flex items-center gap-2">
+              {auditReport.healthy ? (
+                <ShieldCheck size={16} className="text-emerald-500" />
+              ) : (
+                <AlertTriangle size={16} className="text-amber-500" />
+              )}
+              Ledger Reconciliation & Payables Aging Audit
+            </h3>
+            <div className="flex items-center gap-2">
+              <span className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold border ${
+                auditReport.healthy
+                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+              }`}>
+                {auditReport.healthy ? 'All Ledgers Balanced' : `${auditReport.issues?.length || 0} Attention Item(s)`}
+              </span>
+              <button
+                onClick={fetchReconciliationAudit}
+                className="p-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 cursor-pointer"
+                title="Re-run Ledger Audit"
+              >
+                <RefreshCw size={12} className={loadingAudit ? 'animate-spin' : ''} />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800">
+              <span className="text-[9px] font-bold uppercase text-slate-400 block">Pending 0–7 Days</span>
+              <span className="text-sm font-black text-slate-800 dark:text-slate-100">{formatCurrency(auditReport.payablesAging?.current0to7 || 0)}</span>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800">
+              <span className="text-[9px] font-bold uppercase text-slate-400 block">Pending 8–30 Days</span>
+              <span className="text-sm font-black text-amber-600 dark:text-amber-400">{formatCurrency(auditReport.payablesAging?.days8to30 || 0)}</span>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800">
+              <span className="text-[9px] font-bold uppercase text-slate-400 block">Overdue 30+ Days</span>
+              <span className="text-sm font-black text-rose-600 dark:text-rose-400">{formatCurrency(auditReport.payablesAging?.over30Days || 0)}</span>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800">
+              <span className="text-[9px] font-bold uppercase text-slate-400 flex items-center gap-1"><Clock size={10} /> Pending Bank Items</span>
+              <span className="text-sm font-black text-sky-600 dark:text-sky-400">
+                {auditReport.summary?.pendingBankCount || 0} ({formatCurrency(auditReport.summary?.pendingBankAmount || 0)})
+              </span>
+            </div>
+          </div>
+
+          {auditReport.issues && auditReport.issues.length > 0 && (
+            <div className="space-y-1.5">
+              {auditReport.issues.map((issue, i) => (
+                <div
+                  key={`${issue.code}_${i}`}
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border ${
+                    issue.severity === 'error'
+                      ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20'
+                      : issue.severity === 'warning'
+                        ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20'
+                        : 'bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20'
+                  }`}
+                >
+                  <AlertTriangle size={14} className="shrink-0" />
+                  <span>{issue.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Category Expenses Distribution */}
       <div className="glass-panel rounded-2xl p-5 border border-slate-200 dark:border-slate-800">

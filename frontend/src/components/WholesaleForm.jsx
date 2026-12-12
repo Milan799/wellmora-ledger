@@ -179,17 +179,17 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
     }
 
     // 3. Quantity validation
-    if (!formData.quantity || isNaN(qtyNum) || qtyNum <= 0) {
+    if (!formData.quantity || !Number.isFinite(qtyNum) || qtyNum <= 0) {
       errs.quantity = 'Quantity bought must be greater than 0';
     }
 
     // 4. Price validation
-    if (!formData.unitPrice || isNaN(priceNum) || priceNum <= 0) {
+    if (!formData.unitPrice || !Number.isFinite(priceNum) || priceNum <= 0) {
       errs.unitPrice = 'Price of product must be greater than 0';
     }
 
     // 5. Total verification
-    if (calculatedTotal <= 0) {
+    if (!Number.isFinite(calculatedTotal) || calculatedTotal <= 0) {
       errs.totalAmount = 'Total product price must be greater than 0';
     }
 
@@ -243,7 +243,6 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
       };
 
       await onSubmit(payload);
-      onClose();
     } catch (err) {
       console.error('Error submitting wholesale purchase:', err);
     } finally {

@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import ExportDropdown from './ExportDropdown';
 import Pagination from './Pagination';
-import { cleanWholesaleDescription } from '../utils/helpers';
+import { cleanWholesaleDescription, matchesDateRange, exportTableToExcel } from '../utils/helpers';
 
 export default function CentralDashboard({
   transactions = [],
@@ -96,7 +96,6 @@ export default function CentralDashboard({
         if (wpIdStr && wholesaleIds.has(wpIdStr)) return false;
         if (linkedTxIds.has(idStr)) return false;
         if (wholesaleIds.has(idStr)) return false;
-        if (t.isWholesalePurchase && wholesalePurchases && wholesalePurchases.length > 0) return false;
         return true;
       })
       .map(t => {
@@ -182,6 +181,9 @@ export default function CentralDashboard({
       const pend = p.pendingAmount !== undefined ? Number(p.pendingAmount) : Math.max(0, Number(p.totalAmount || 0) - Number(p.paidAmount || 0));
       const paid = Number(p.paidAmount || 0);
       const cleanDesc = cleanWholesaleDescription(p.description);
+      const displaySeller = (p.sellerName === 'Other' && p.customSellerName)
+        ? p.customSellerName
+        : (p.customSellerName || p.sellerName || 'Wholesaler');
 
       return {
         _id: p._id,
@@ -191,12 +193,12 @@ export default function CentralDashboard({
         date: rawDate || new Date().toISOString(),
         timestamp,
         description: `${cleanDesc || 'Wholesale Goods'} (${p.quantity} pcs @ ₹${p.unitPrice})`,
-        entityInfo: `Wholesaler: ${p.sellerName || 'Wholesaler'}`,
+        entityInfo: `Wholesaler: ${displaySeller}`,
         subCategory: pend > 0 ? `Pending: ₹${pend}` : 'Done / Paid',
         flowType: isPending ? 'Pending Payable' : 'Outflow',
         originalType: isPending ? 'Pending Payable' : 'Wholesale',
         paymentMode: p.paymentMode || 'Cash',
-        amount: isPending ? 0 : (p.paymentStatus === 'Partial' ? paid : Number(p.totalAmount || 0)),
+        amount: isPending ? 0 : paid,
         totalBillAmount: Number(p.totalAmount || 0),
         paidAmount: paid,
         pendingAmount: pend,
@@ -208,50 +210,11 @@ export default function CentralDashboard({
     return [...ledgerItems, ...bankItems, ...wholesaleItems];
   }, [transactions, bankTransactions, wholesalePurchases]);
 
-  // Date-filtered transactions (normalized to UTC noon to prevent timezone shifting)
+  // Date-filtered transactions (timezone-safe local YYYY-MM-DD)
   const dateFilteredTransactions = useMemo(() => {
-    const now = new Date();
-    const todayNoon = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12, 0, 0));
-
-    return allCombinedTransactions.filter(t => {
-      const rawDate = t.date || t.raw?.date || t.raw?.createdAt;
-      if (!rawDate) return true;
-
-      const dateStr = String(rawDate).split('T')[0];
-      const itemDate = new Date(dateStr + 'T12:00:00Z');
-      if (isNaN(itemDate.getTime())) return true;
-
-      if (dateRange === 'today') {
-        return itemDate.getUTCFullYear() === todayNoon.getUTCFullYear() &&
-          itemDate.getUTCMonth() === todayNoon.getUTCMonth() &&
-          itemDate.getUTCDate() === todayNoon.getUTCDate();
-      } else if (dateRange === 'week') {
-        const oneWeekAgo = new Date(todayNoon);
-        oneWeekAgo.setUTCDate(todayNoon.getUTCDate() - 7);
-        return itemDate >= oneWeekAgo;
-      } else if (dateRange === 'month') {
-        const startOfMonth = new Date(Date.UTC(todayNoon.getUTCFullYear(), todayNoon.getUTCMonth(), 1));
-        return itemDate >= startOfMonth;
-      } else if (dateRange === 'quarter') {
-        const quarterStartMonth = Math.floor(todayNoon.getUTCMonth() / 3) * 3;
-        const startOfQuarter = new Date(Date.UTC(todayNoon.getUTCFullYear(), quarterStartMonth, 1));
-        return itemDate >= startOfQuarter;
-      } else if (dateRange === 'year') {
-        const startOfYear = new Date(Date.UTC(todayNoon.getUTCFullYear(), 0, 1));
-        return itemDate >= startOfYear;
-      } else if (dateRange === 'custom') {
-        if (startDate) {
-          const s = new Date(startDate + 'T00:00:00Z');
-          if (itemDate < s) return false;
-        }
-        if (endDate) {
-          const e = new Date(endDate + 'T23:59:59Z');
-          if (itemDate > e) return false;
-        }
-        return true;
-      }
-      return true;
-    });
+    return allCombinedTransactions.filter(t =>
+      matchesDateRange(t.date || t.raw?.date || t.raw?.createdAt, dateRange, startDate, endDate)
+    );
   }, [allCombinedTransactions, dateRange, startDate, endDate]);
 
   // ----------------------------------------------------
@@ -270,6 +233,7 @@ export default function CentralDashboard({
 
     dateFilteredTransactions.forEach(t => {
       if (t.status === 'Failed') return;
+      if (t.sourceModule === 'bank' && t.status === 'Pending') return;
       if (t.flowType === 'Inflow') {
         periodInflow += t.amount;
         if (t.sourceModule === 'bank') bankIn += t.amount;
@@ -347,31 +311,11 @@ export default function CentralDashboard({
     return filteredTransactions.slice((currentPage - 1) * effectiveItemsPerPage, currentPage * effectiveItemsPerPage);
   }, [filteredTransactions, currentPage, effectiveItemsPerPage, itemsPerPage]);
 
-  // Export Combined Data to Excel (.xls)
+  // Export Combined Data to Excel (.xls) safely
   const exportCentralToExcel = (range = 'all', startDateParam = '', endDateParam = '') => {
-    let toExport = [...allCombinedTransactions];
-    const now = new Date();
-
-    if (range === 'monthly') {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      toExport = allCombinedTransactions.filter(t => new Date(t.date) >= startOfMonth);
-    } else if (range === 'quarterly') {
-      const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
-      const startOfQuarter = new Date(now.getFullYear(), quarterStartMonth, 1);
-      toExport = allCombinedTransactions.filter(t => new Date(t.date) >= startOfQuarter);
-    } else if (range === 'yearly') {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      toExport = allCombinedTransactions.filter(t => new Date(t.date) >= startOfYear);
-    } else if (range === 'custom') {
-      const start = new Date(startDateParam + 'T00:00:00Z');
-      const end = new Date(endDateParam + 'T23:59:59Z');
-      toExport = allCombinedTransactions.filter(t => {
-        const rawDate = t.date || t.raw?.date || t.raw?.createdAt;
-        const dateStr = rawDate ? String(rawDate).split('T')[0] : '';
-        const d = new Date(dateStr + 'T12:00:00Z');
-        return d >= start && d <= end;
-      });
-    }
+    const toExport = allCombinedTransactions.filter(t =>
+      matchesDateRange(t.date || t.raw?.date || t.raw?.createdAt, range, startDateParam, endDateParam)
+    );
 
     if (toExport.length === 0) {
       alert('No transactions found in the specified range to export.');
@@ -382,49 +326,21 @@ export default function CentralDashboard({
     const rows = toExport.map(t => [
       formatDate(t.date),
       t.sourceLabel,
-      (t.description || '').replace(/"/g, '""'),
-      (t.entityInfo || '').replace(/"/g, '""'),
+      t.description || '',
+      t.entityInfo || '',
       t.paymentMode,
       t.refNo || '-',
       t.flowType,
       t.amount
     ]);
 
-    const htmlContent = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <meta http-equiv="content-type" content="text/html; charset=UTF-8">
-      </head>
-      <body>
-        <h2 style="font-family: Arial; color: #4f46e5;">Wellmora - Cash & Bank Transaction Report</h2>
-        <p style="font-family: Arial; font-size: 12px; color: #64748b;">Report Generated: ${new Date().toLocaleString('en-IN')}</p>
-        <table border="1" style="border-collapse: collapse; font-family: Arial, sans-serif; font-size: 12px;">
-          <thead>
-            <tr style="background-color: #6366f1; color: white; font-weight: bold; text-align: left;">
-              ${headers.map(h => `<th style="padding: 8px;">${h}</th>`).join('')}
-            </tr>
-          </thead>
-          <tbody>
-            ${rows.map(row => `
-              <tr>
-                ${row.map(cell => `<td style="padding: 6px;">${String(cell)}</td>`).join('')}
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `;
-
-    const blob = new Blob([htmlContent], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `wellmora_transactions_${range}.xls`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    exportTableToExcel({
+      headers,
+      rows,
+      filename: `wellmora_transactions_${range}.xls`,
+      sheetName: 'Ledger Report',
+      title: 'Wellmora - Cash & Bank Transaction Report'
+    });
   };
 
   // Helper for source badge UI

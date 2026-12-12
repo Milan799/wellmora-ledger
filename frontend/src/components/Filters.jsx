@@ -15,7 +15,7 @@ export default function Filters({
   endDate = '',
   setEndDate
 }) {
-  const categories = ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'Others'];
+  const categories = ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'ATM Cash Withdrawal', 'Others'];
   const hasActiveFilters = search || filterType !== 'All' || filterCategory !== 'All' || dateRange !== 'all' || startDate || endDate;
 
   const handleClear = () => {

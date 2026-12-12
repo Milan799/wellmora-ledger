@@ -40,6 +40,10 @@ const bankTransactionSchema = new mongoose.Schema({
   date: {
     type: Date,
     default: Date.now
+  },
+  linkedCashTransactionId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Transaction'
   }
 }, {
   timestamps: true

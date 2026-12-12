@@ -53,7 +53,6 @@ export default function WholesalePaymentModal({ isOpen, onClose, onRecordPayment
         paymentMode,
         notes: notes.trim()
       });
-      onClose();
     } catch (err) {
       setError(err.message || 'Failed to record payment');
     } finally {
@@ -197,6 +196,26 @@ export default function WholesalePaymentModal({ isOpen, onClose, onRecordPayment
               className="w-full px-3 py-2 rounded-xl text-xs font-medium bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 transition-all"
             />
           </div>
+
+          {/* Installment Payment History */}
+          {Array.isArray(purchase.paymentHistory) && purchase.paymentHistory.length > 0 && (
+            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800/80 space-y-1.5 max-h-28 overflow-y-auto">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
+                Previous Payments ({purchase.paymentHistory.length})
+              </span>
+              {purchase.paymentHistory.map((h, i) => (
+                <div key={i} className="flex items-center justify-between text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  <span className="truncate max-w-[190px]">
+                    {h.date ? new Date(h.date).toLocaleDateString('en-IN') : '—'} • {h.paymentMode || 'Cash'}
+                    {h.notes ? ` (${h.notes})` : ''}
+                  </span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                    {formatCurrency(h.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Actions */}
           <div className="pt-2 flex items-center justify-between gap-3">

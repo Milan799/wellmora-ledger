@@ -187,7 +187,9 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
                     )}
                   </h4>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-normal">
-                    Automatically adds a Cash Credit entry to your Cash Ledger when withdrawing from Bank.
+                    {isEdit
+                      ? 'Linked Cash-in-Hand entries automatically update if status or amount changes.'
+                      : 'Automatically adds a Cash Credit entry to your Cash Ledger when withdrawing from Bank (only when Status is Completed).'}
                   </p>
                 </div>
               </div>

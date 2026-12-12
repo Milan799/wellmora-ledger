@@ -1,5 +1,13 @@
 import express from 'express';
 import BankTransaction from '../models/BankTransaction.js';
+import Transaction from '../models/Transaction.js';
+import {
+  round2,
+  isFinitePositive,
+  isValidObjectId,
+  parseValidDate,
+  parseStartEndBounds
+} from '../utils/validation.js';
 
 const router = express.Router();
 
@@ -10,27 +18,22 @@ router.get('/', async (req, res) => {
     const filter = {};
 
     if (startDate || endDate) {
-      filter.date = {};
-      if (startDate) {
-        const sDate = new Date(startDate);
-        sDate.setHours(0, 0, 0, 0);
-        filter.date.$gte = sDate;
-      }
-      if (endDate) {
-        const eDate = new Date(endDate);
-        eDate.setHours(23, 59, 59, 999);
-        filter.date.$lte = eDate;
+      const { start, end } = parseStartEndBounds(startDate, endDate);
+      if (start || end) {
+        filter.date = {};
+        if (start) filter.date.$gte = start;
+        if (end) filter.date.$lte = end;
       }
     }
-    if (bankName) filter.bankName = bankName;
-    if (type) filter.type = type;
-    if (status) filter.status = status;
+    if (typeof bankName === 'string' && bankName.trim()) filter.bankName = bankName.trim();
+    if (typeof type === 'string' && type.trim()) filter.type = type.trim();
+    if (typeof status === 'string' && status.trim()) filter.status = status.trim();
 
     let query = BankTransaction.find(filter).sort({ date: -1, createdAt: -1 });
 
     if (limit !== undefined && Number(limit) > 0) {
       const pageNum = Math.max(1, Number(page) || 1);
-      const limitNum = Number(limit);
+      const limitNum = Math.min(500, Math.max(1, Number(limit)));
       const skip = (pageNum - 1) * limitNum;
 
       if (withMeta === 'true') {
@@ -59,29 +62,36 @@ router.get('/', async (req, res) => {
 // POST a new bank transaction
 router.post('/', async (req, res) => {
   try {
-    const { date, bankName, accountNumber, type, amount, status, description } = req.body;
-    
-    // Server-side validation
-    if (!bankName || bankName.trim() === '') {
+    const { date, bankName, accountNumber, type, amount, status, description, linkedCashTransactionId } = req.body || {};
+
+    if (typeof bankName !== 'string' || bankName.trim() === '') {
       return res.status(400).json({ message: 'Bank name is required' });
     }
-    if (!accountNumber || accountNumber.trim() === '') {
+    if (typeof accountNumber !== 'string' || accountNumber.trim() === '') {
       return res.status(400).json({ message: 'Account number is required' });
     }
-    if (amount === undefined || amount === null || Number(amount) <= 0) {
-      return res.status(400).json({ message: 'Amount must be greater than 0' });
+    if (!isFinitePositive(amount)) {
+      return res.status(400).json({ message: 'Amount must be a valid number greater than 0' });
     }
-    
+
+    let parsedDate = new Date();
+    if (date) {
+      const d = parseValidDate(date);
+      if (!d) return res.status(400).json({ message: 'Invalid date provided' });
+      parsedDate = d;
+    }
+
     const newTransaction = new BankTransaction({
-      date: date ? new Date(date) : new Date(),
+      date: parsedDate,
       bankName: bankName.trim(),
       accountNumber: accountNumber.trim(),
       type,
-      amount: Number(amount),
+      amount: round2(amount),
       status: status || 'Completed',
-      description: description ? description.trim() : ''
+      description: typeof description === 'string' ? description.trim() : '',
+      ...(isValidObjectId(linkedCashTransactionId) ? { linkedCashTransactionId } : {})
     });
-    
+
     const savedTransaction = await newTransaction.save();
     res.status(201).json(savedTransaction);
   } catch (error) {
@@ -93,27 +103,37 @@ router.post('/', async (req, res) => {
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { date, bankName, accountNumber, type, amount, status, description } = req.body;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: 'Invalid bank transaction ID' });
+    }
 
-    // Server-side validation
-    if (bankName !== undefined && bankName.trim() === '') {
+    const { date, bankName, accountNumber, type, amount, status, description, linkedCashTransactionId } = req.body || {};
+
+    if (bankName !== undefined && (typeof bankName !== 'string' || bankName.trim() === '')) {
       return res.status(400).json({ message: 'Bank name cannot be empty' });
     }
-    if (accountNumber !== undefined && accountNumber.trim() === '') {
+    if (accountNumber !== undefined && (typeof accountNumber !== 'string' || accountNumber.trim() === '')) {
       return res.status(400).json({ message: 'Account number cannot be empty' });
     }
-    if (amount !== undefined && (amount === null || Number(amount) <= 0)) {
-      return res.status(400).json({ message: 'Amount must be greater than 0' });
+    if (amount !== undefined && !isFinitePositive(amount)) {
+      return res.status(400).json({ message: 'Amount must be a valid number greater than 0' });
     }
 
     const updatePayload = {};
-    if (date !== undefined) updatePayload.date = new Date(date);
+    if (date !== undefined) {
+      const d = parseValidDate(date);
+      if (!d) return res.status(400).json({ message: 'Invalid date provided' });
+      updatePayload.date = d;
+    }
     if (bankName !== undefined) updatePayload.bankName = bankName.trim();
     if (accountNumber !== undefined) updatePayload.accountNumber = accountNumber.trim();
     if (type !== undefined) updatePayload.type = type;
-    if (amount !== undefined) updatePayload.amount = Number(amount);
+    if (amount !== undefined) updatePayload.amount = round2(amount);
     if (status !== undefined) updatePayload.status = status;
-    if (description !== undefined) updatePayload.description = description.trim();
+    if (description !== undefined && typeof description === 'string') updatePayload.description = description.trim();
+    if (linkedCashTransactionId !== undefined && isValidObjectId(linkedCashTransactionId)) {
+      updatePayload.linkedCashTransactionId = linkedCashTransactionId;
+    }
 
     const updated = await BankTransaction.findByIdAndUpdate(
       id,
@@ -123,6 +143,29 @@ router.put('/:id', async (req, res) => {
 
     if (!updated) {
       return res.status(404).json({ message: 'Bank transaction not found' });
+    }
+
+    // Keep linked cash transaction in sync if present
+    if (updated.linkedCashTransactionId) {
+      try {
+        if (updated.status !== 'Completed' || updated.type === 'Deposit') {
+          await Transaction.findByIdAndDelete(updated.linkedCashTransactionId);
+          updated.linkedCashTransactionId = undefined;
+          await updated.save();
+        } else {
+          await Transaction.findByIdAndUpdate(updated.linkedCashTransactionId, {
+            $set: {
+              date: updated.date,
+              amount: updated.amount,
+              description: updated.description
+                ? `ATM Cash Withdrawal (${updated.description}) - ${updated.bankName}`
+                : `ATM Cash Withdrawal from ${updated.bankName} (${updated.accountNumber || 'Bank'})`
+            }
+          });
+        }
+      } catch (syncErr) {
+        console.warn('Could not sync linked cash transaction on bank update:', syncErr.message);
+      }
     }
 
     res.json(updated);
@@ -135,13 +178,28 @@ router.put('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const deleted = await BankTransaction.findByIdAndDelete(id);
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: 'Invalid bank transaction ID' });
+    }
 
+    const deleted = await BankTransaction.findByIdAndDelete(id);
     if (!deleted) {
       return res.status(404).json({ message: 'Bank transaction not found' });
     }
 
-    res.json({ message: 'Bank transaction successfully deleted', id });
+    if (deleted.linkedCashTransactionId) {
+      try {
+        await Transaction.findByIdAndDelete(deleted.linkedCashTransactionId);
+      } catch (syncErr) {
+        console.warn('Could not delete linked cash transaction:', syncErr.message);
+      }
+    }
+
+    res.json({
+      message: 'Bank transaction successfully deleted',
+      id,
+      deletedLinkedCashId: deleted.linkedCashTransactionId || null
+    });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting bank transaction', error: error.message });
   }

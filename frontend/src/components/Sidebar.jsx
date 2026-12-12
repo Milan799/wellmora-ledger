@@ -13,7 +13,8 @@ import {
   Menu,
   ChevronRight,
   Sparkles,
-  Package
+  Package,
+  KeyRound
 } from 'lucide-react';
 import Logo from './Logo';
 
@@ -26,6 +27,7 @@ export default function Sidebar({
   toggleTheme,
   authUser,
   onOpenAuth,
+  onOpenChangePassword,
   onLogout
 }) {
   const menuItems = [
@@ -95,13 +97,25 @@ export default function Sidebar({
                   </div>
                 </div>
               </div>
-              <button
-                onClick={onLogout}
-                className="w-full py-1.5 px-3 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <LogOut size={13} />
-                Sign Out
-              </button>
+              <div className="flex gap-1.5">
+                {onOpenChangePassword && (
+                  <button
+                    onClick={onOpenChangePassword}
+                    className="flex-1 py-1.5 px-2.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                    title="Change Password"
+                  >
+                    <KeyRound size={12} />
+                    Password
+                  </button>
+                )}
+                <button
+                  onClick={onLogout}
+                  className="flex-1 py-1.5 px-2.5 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <LogOut size={12} />
+                  Sign Out
+                </button>
+              </div>
             </div>
           ) : (
             <button
@@ -225,13 +239,24 @@ export default function Sidebar({
                       </div>
                     </div>
                   </div>
-                  <button
-                    onClick={() => { onLogout(); onClose(); }}
-                    className="w-full py-1.5 px-3 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <LogOut size={13} />
-                    Sign Out
-                  </button>
+                  <div className="flex gap-1.5">
+                    {onOpenChangePassword && (
+                      <button
+                        onClick={() => { onOpenChangePassword(); onClose(); }}
+                        className="flex-1 py-1.5 px-2.5 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <KeyRound size={12} />
+                        Password
+                      </button>
+                    )}
+                    <button
+                      onClick={() => { onLogout(); onClose(); }}
+                      className="flex-1 py-1.5 px-2.5 bg-white dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900/50 text-[11px] font-bold rounded-lg transition-colors flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <LogOut size={12} />
+                      Sign Out
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <button

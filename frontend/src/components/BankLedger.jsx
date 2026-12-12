@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Calendar, Search, RefreshCw, Trash2, Edit2, ArrowUpRight, ArrowDownRight, CreditCard, Wallet } from 'lucide-react';
 import ExportDropdown from './ExportDropdown';
 import Pagination from './Pagination';
+import { matchesDateRange, toLocalDateString, exportTableToExcel } from '../utils/helpers';
 
 export default function BankLedger({ transactions, onEdit, onDelete, loading, onRefresh, onAddClick }) {
   const [search, setSearch] = useState('');
@@ -71,44 +72,8 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
     const matchesStatus = filterStatus === 'All' || t.status === filterStatus;
     if (!matchesSearch || !matchesType || !matchesStatus) return false;
 
-    // Date filtering
-    const itemDate = new Date(t.date || t.createdAt);
-    if (isNaN(itemDate.getTime())) return true;
-    const now = new Date();
-
-    if (dateRange === 'today') {
-      return itemDate.getDate() === now.getDate() &&
-        itemDate.getMonth() === now.getMonth() &&
-        itemDate.getFullYear() === now.getFullYear();
-    } else if (dateRange === 'week') {
-      const oneWeekAgo = new Date();
-      oneWeekAgo.setDate(now.getDate() - 7);
-      return itemDate >= oneWeekAgo;
-    } else if (dateRange === 'month') {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      return itemDate >= startOfMonth;
-    } else if (dateRange === 'quarter') {
-      const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
-      const startOfQuarter = new Date(now.getFullYear(), quarterStartMonth, 1);
-      return itemDate >= startOfQuarter;
-    } else if (dateRange === 'year') {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      return itemDate >= startOfYear;
-    } else if (dateRange === 'custom') {
-      if (startDate) {
-        const s = new Date(startDate);
-        s.setHours(0, 0, 0, 0);
-        if (itemDate < s) return false;
-      }
-      if (endDate) {
-        const e = new Date(endDate);
-        e.setHours(23, 59, 59, 999);
-        if (itemDate > e) return false;
-      }
-      return true;
-    }
-
-    return true;
+    // Date filtering (timezone-safe local YYYY-MM-DD)
+    return matchesDateRange(t.date || t.createdAt, dateRange, startDate, endDate);
   });
 
   useEffect(() => {
@@ -120,14 +85,14 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
     ? filtered
     : filtered.slice((currentPage - 1) * effectiveItemsPerPage, currentPage * effectiveItemsPerPage);
 
-  // Calculates stats for selected date filter
+  // Calculates settled stats for selected date filter (Completed only, consistent with Financial Overview & reports)
   const totalDeposit = filtered
-    .filter(t => t.type === 'Deposit' && t.status !== 'Failed')
-    .reduce((sum, t) => sum + t.amount, 0);
+    .filter(t => t.type === 'Deposit' && t.status === 'Completed')
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
   const totalWithdrawal = filtered
-    .filter(t => (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') && t.status !== 'Failed')
-    .reduce((sum, t) => sum + t.amount, 0);
+    .filter(t => (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') && t.status === 'Completed')
+    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
   const netBalance = totalDeposit - totalWithdrawal;
 
@@ -142,87 +107,20 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
     setEndDate('');
   };
 
-  // MS Excel HTML Table Exporter
-  const exportToExcel = (headers, rows, filename) => {
-    const htmlContent = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <meta http-equiv="content-type" content="text/html; charset=UTF-8">
-        <!--[if gte mso 9]>
-        <xml>
-          <x:ExcelWorkbook>
-            <x:ExcelWorksheets>
-              <x:ExcelWorksheet>
-                <x:Name>Bank Report</x:Name>
-                <x:WorksheetOptions>
-                  <x:DisplayGridlines/>
-                </x:WorksheetOptions>
-              </x:ExcelWorksheet>
-            </x:ExcelWorksheets>
-          </x:ExcelWorkbook>
-        </xml>
-        <![endif]-->
-      </head>
-      <body>
-        <table border="1">
-          <thead>
-            <tr style="background-color: #10b981; color: white; font-weight: bold;">
-              ${headers.map(h => `<th>${h}</th>`).join('')}
-            </tr>
-          </thead>
-          <tbody>
-            ${rows.map(row => `<tr>${row.map(cell => `<td>${String(cell)}</td>`).join('')}</tr>`).join('')}
-          </tbody>
-        </table>
-      </body>
-      </html>
-    `;
-
-    const blob = new Blob([htmlContent], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', filename);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  // Exporter for Bank
+  // Exporter for Bank (XSS-safe & timezone-safe)
   const handleExport = (range, startDateParam, endDateParam) => {
-    let toExport = [...transactions];
-    const now = new Date();
-    
-    if (range === 'monthly') {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      toExport = transactions.filter(t => new Date(t.date || t.createdAt) >= startOfMonth);
-    } else if (range === 'quarterly') {
-      const quarterStartMonth = Math.floor(now.getMonth() / 3) * 3;
-      const startOfQuarter = new Date(now.getFullYear(), quarterStartMonth, 1);
-      toExport = transactions.filter(t => new Date(t.date || t.createdAt) >= startOfQuarter);
-    } else if (range === 'yearly') {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      toExport = transactions.filter(t => new Date(t.date || t.createdAt) >= startOfYear);
-    } else if (range === 'custom') {
-      const start = new Date(startDateParam);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(endDateParam);
-      end.setHours(23, 59, 59, 999);
-      toExport = transactions.filter(t => {
-        const d = new Date(t.date || t.createdAt);
-        return d >= start && d <= end;
-      });
-    }
+    const toExport = transactions.filter(t =>
+      matchesDateRange(t.date || t.createdAt, range, startDateParam, endDateParam)
+    );
 
     if (toExport.length === 0) {
-      alert(`No bank records found in the specified range.`);
+      alert('No bank records found in the specified range.');
       return;
     }
 
     const headers = ['Date', 'Bank Name', 'Account Number', 'Type', 'Amount (INR)', 'Status', 'Description'];
     const rows = toExport.map(t => [
-      new Date(t.date || t.createdAt).toLocaleDateString('en-IN'),
+      toLocalDateString(t.date || t.createdAt),
       t.bankName,
       t.accountNumber,
       t.type,
@@ -231,7 +129,13 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
       t.description || ''
     ]);
 
-    exportToExcel(headers, rows, `wellmora_bank_ledger_${range}.xls`);
+    exportTableToExcel({
+      headers,
+      rows,
+      filename: `wellmora_bank_ledger_${range}.xls`,
+      sheetName: 'Bank Report',
+      title: 'Wellmora Enterprise - Bank Ledger Report'
+    });
   };
 
   return (

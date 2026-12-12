@@ -133,9 +133,10 @@ export async function listBackups() {
       filename,
       sizeBytes: stats.size,
       createdAt: stats.birthtime || stats.mtime,
+      mtimeMs: stats.mtimeMs,
       filePath
     };
-  }).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  }).sort((a, b) => b.mtimeMs - a.mtimeMs);
 
   return backupList;
 }
@@ -144,46 +145,90 @@ export async function listBackups() {
  * Restores database from a parsed backup JSON object payload
  */
 export async function restoreFromData(backupPayload) {
+  let safetySnapshotPath = null;
   try {
     await ensureDbConnection();
 
-    if (!backupPayload || backupPayload.system !== 'Wellmora Ledger Backup') {
+    if (!backupPayload || backupPayload.system !== 'Wellmora Ledger Backup' || !backupPayload.data || typeof backupPayload.data !== 'object') {
       throw new Error('Invalid backup data structure. Must be a valid Wellmora Ledger Backup.');
     }
 
-    const { transactions, bankTransactions, partnerFlows, orders, wholesalePurchases } = backupPayload.data || {};
-    
+    const { transactions, bankTransactions, partnerFlows, orders, wholesalePurchases } = backupPayload.data;
+
+    // Validate array types BEFORE deleting any existing records
+    const collectionsToValidate = [
+      ['transactions', transactions],
+      ['bankTransactions', bankTransactions],
+      ['partnerFlows', partnerFlows],
+      ['orders', orders],
+      ['wholesalePurchases', wholesalePurchases]
+    ];
+    for (const [name, arr] of collectionsToValidate) {
+      if (arr !== undefined && !Array.isArray(arr)) {
+        throw new Error(`Invalid backup format: data.${name} must be an array.`);
+      }
+    }
+
     console.log('⚠️ Capturing safety snapshot before restore...');
     // Capture safety snapshot before clearing
     try {
-      await createBackup();
+      safetySnapshotPath = await createBackup();
     } catch (snapshotErr) {
       console.warn('Could not create pre-restore snapshot, proceeding with caution:', snapshotErr.message);
     }
 
     console.log('⚠️ Replacing existing database collections with backup snapshot...');
 
-    await Promise.all([
-      Transaction.deleteMany({}),
-      BankTransaction.deleteMany({}),
-      PartnerFlow.deleteMany({}),
-      WholesalePurchase.deleteMany({}),
-      ...(orders && Array.isArray(orders) ? [Order.deleteMany({})] : [])
-    ]);
+    try {
+      await Promise.all([
+        Transaction.deleteMany({}),
+        BankTransaction.deleteMany({}),
+        PartnerFlow.deleteMany({}),
+        WholesalePurchase.deleteMany({}),
+        ...(Array.isArray(orders) ? [Order.deleteMany({})] : [])
+      ]);
 
-    await Promise.all([
-      transactions && transactions.length ? Transaction.insertMany(transactions) : Promise.resolve(),
-      bankTransactions && bankTransactions.length ? BankTransaction.insertMany(bankTransactions) : Promise.resolve(),
-      partnerFlows && partnerFlows.length ? PartnerFlow.insertMany(partnerFlows) : Promise.resolve(),
-      wholesalePurchases && wholesalePurchases.length ? WholesalePurchase.insertMany(wholesalePurchases) : Promise.resolve(),
-      orders && orders.length ? Order.insertMany(orders) : Promise.resolve()
-    ]);
+      await Promise.all([
+        transactions && transactions.length ? Transaction.insertMany(transactions) : Promise.resolve(),
+        bankTransactions && bankTransactions.length ? BankTransaction.insertMany(bankTransactions) : Promise.resolve(),
+        partnerFlows && partnerFlows.length ? PartnerFlow.insertMany(partnerFlows) : Promise.resolve(),
+        wholesalePurchases && wholesalePurchases.length ? WholesalePurchase.insertMany(wholesalePurchases) : Promise.resolve(),
+        orders && orders.length ? Order.insertMany(orders) : Promise.resolve()
+      ]);
+    } catch (insertErr) {
+      console.error('❌ Restore insert failed, attempting rollback from safety snapshot...', insertErr.message);
+      if (safetySnapshotPath && fs.existsSync(safetySnapshotPath)) {
+        try {
+          const rollbackPayload = JSON.parse(fs.readFileSync(safetySnapshotPath, 'utf8'));
+          const rb = rollbackPayload.data || {};
+          await Promise.all([
+            Transaction.deleteMany({}),
+            BankTransaction.deleteMany({}),
+            PartnerFlow.deleteMany({}),
+            WholesalePurchase.deleteMany({}),
+            Order.deleteMany({})
+          ]);
+          await Promise.all([
+            rb.transactions?.length ? Transaction.insertMany(rb.transactions) : Promise.resolve(),
+            rb.bankTransactions?.length ? BankTransaction.insertMany(rb.bankTransactions) : Promise.resolve(),
+            rb.partnerFlows?.length ? PartnerFlow.insertMany(rb.partnerFlows) : Promise.resolve(),
+            rb.wholesalePurchases?.length ? WholesalePurchase.insertMany(rb.wholesalePurchases) : Promise.resolve(),
+            rb.orders?.length ? Order.insertMany(rb.orders) : Promise.resolve()
+          ]);
+          console.log('✅ Rolled back database to pre-restore safety snapshot.');
+        } catch (rbErr) {
+          console.error('❌ Rollback also failed:', rbErr.message);
+        }
+      }
+      throw insertErr;
+    }
 
     console.log(`✅ Successfully restored: ${transactions?.length || 0} Ledger, ${bankTransactions?.length || 0} Bank, ${partnerFlows?.length || 0} Partner, ${orders?.length || 0} Orders.`);
     return {
       transactions: transactions?.length || 0,
       bankTransactions: bankTransactions?.length || 0,
       partnerFlows: partnerFlows?.length || 0,
+      wholesalePurchases: wholesalePurchases?.length || 0,
       orders: orders?.length || 0
     };
   } catch (error) {
@@ -236,7 +281,7 @@ const runCli = async () => {
       console.error('❌ Error: Please specify a file to restore using --file=path/to/backup.json');
       process.exit(1);
     }
-    const filePath = fileArg.split('=')[1];
+    const filePath = fileArg.slice('--file='.length);
     const absolutePath = path.isAbsolute(filePath) ? filePath : path.resolve(filePath);
     
     try {

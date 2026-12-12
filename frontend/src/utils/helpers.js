@@ -1,13 +1,16 @@
 /**
  * Shared utility helpers for Wellmora Ledger
- * Ensures clean date handling, timezone preservation (IST), and description formatting
+ * Ensures clean date handling, timezone preservation (local YYYY-MM-DD),
+ * internal-transfer classification, and XSS/formula-safe spreadsheet exports.
  */
 
 // Returns current local date in YYYY-MM-DD format (respects user's local timezone like IST UTC+05:30)
 export const getTodayLocalDate = () => {
   const now = new Date();
-  const offset = now.getTimezoneOffset() * 60000;
-  return new Date(now.getTime() - offset).toISOString().split('T')[0];
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 };
 
 // Formats any date input into YYYY-MM-DD local string
@@ -16,10 +19,76 @@ export const toLocalDateString = (dateInput) => {
   if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
     return dateInput.trim();
   }
+  const str = String(dateInput).trim();
+  // Preserve explicit YYYY-MM-DD date prefix from ISO timestamps stored at midnight/noon UTC
+  const isoMatch = str.match(/^(\d{4}-\d{2}-\d{2})T/);
+  if (isoMatch && (str.endsWith('T00:00:00.000Z') || str.endsWith('T12:00:00.000Z') || str.endsWith('T00:00:00Z') || str.endsWith('T12:00:00Z'))) {
+    return isoMatch[1];
+  }
   const dt = new Date(dateInput);
   if (isNaN(dt.getTime())) return getTodayLocalDate();
-  const offset = dt.getTimezoneOffset() * 60000;
-  return new Date(dt.getTime() - offset).toISOString().split('T')[0];
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+// Timezone-safe date range matcher using local YYYY-MM-DD comparisons
+export const matchesDateRange = (dateInput, dateRange = 'all', startDate = '', endDate = '') => {
+  if (!dateRange || dateRange === 'all') return true;
+  if (!dateInput) return true;
+
+  const itemStr = toLocalDateString(dateInput);
+  const now = new Date();
+  const todayStr = getTodayLocalDate();
+
+  if (dateRange === 'today') {
+    return itemStr === todayStr;
+  }
+
+  if (dateRange === 'week') {
+    const weekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+    const weekStr = `${weekAgo.getFullYear()}-${String(weekAgo.getMonth() + 1).padStart(2, '0')}-${String(weekAgo.getDate()).padStart(2, '0')}`;
+    return itemStr >= weekStr && itemStr <= todayStr;
+  }
+
+  if (dateRange === 'month' || dateRange === 'monthly') {
+    const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    return itemStr >= monthStart;
+  }
+
+  if (dateRange === 'quarter' || dateRange === 'quarterly') {
+    const qMonth = Math.floor(now.getMonth() / 3) * 3;
+    const qStart = `${now.getFullYear()}-${String(qMonth + 1).padStart(2, '0')}-01`;
+    return itemStr >= qStart;
+  }
+
+  if (dateRange === 'year' || dateRange === 'yearly') {
+    const yStart = `${now.getFullYear()}-01-01`;
+    return itemStr >= yStart;
+  }
+
+  if (dateRange === 'custom') {
+    if (startDate && endDate && startDate > endDate) {
+      return itemStr >= endDate && itemStr <= startDate;
+    }
+    if (startDate && itemStr < startDate) return false;
+    if (endDate && itemStr > endDate) return false;
+    return true;
+  }
+
+  return true;
+};
+
+// Check whether a transaction category is an internal cash/bank transfer (non-P&L)
+export const isInternalTransferCategory = (cat) => {
+  const c = String(cat || '').toLowerCase().trim();
+  return (
+    c === 'atm cash withdrawal' ||
+    c === 'cash transfer' ||
+    c === 'internal transfer' ||
+    c === 'transfer'
+  );
 };
 
 // Clean wholesale product description: strips [Wholesale: Seller] and (X pcs @ ₹Y) prefixes/suffixes
@@ -73,4 +142,102 @@ export const formatDisplayDate = (dateInput) => {
   } catch (e) {
     return 'N/A';
   }
+};
+
+// Escape HTML entities to prevent XSS inside exported HTML tables
+export const escapeHtml = (val) => {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+};
+
+// Neutralize spreadsheet formula injection for string cells while preserving numeric cells
+export const sanitizeSpreadsheetCell = (val) => {
+  if (typeof val === 'number') return String(val);
+  const str = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+};
+
+// Safe MS Excel HTML Table Exporter with cleanup
+export const exportTableToExcel = ({ headers, rows, filename, sheetName = 'Report', title = '' }) => {
+  const safeSheet = escapeHtml(sheetName);
+  const titleHtml = title
+    ? `<h2 style="font-family: Arial; color: #4f46e5;">${escapeHtml(title)}</h2><p style="font-family: Arial; font-size: 12px; color: #64748b;">Report Generated: ${escapeHtml(new Date().toLocaleString('en-IN'))}</p>`
+    : '';
+
+  const htmlContent = `
+    <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+    <head>
+      <meta http-equiv="content-type" content="text/html; charset=UTF-8">
+      <!--[if gte mso 9]>
+      <xml>
+        <x:ExcelWorkbook>
+          <x:ExcelWorksheets>
+            <x:ExcelWorksheet>
+              <x:Name>${safeSheet}</x:Name>
+              <x:WorksheetOptions>
+                <x:DisplayGridlines/>
+              </x:WorksheetOptions>
+            </x:ExcelWorksheet>
+          </x:ExcelWorksheets>
+        </x:ExcelWorkbook>
+      </xml>
+      <![endif]-->
+    </head>
+    <body>
+      ${titleHtml}
+      <table border="1" style="border-collapse: collapse; font-family: Arial, sans-serif; font-size: 12px;">
+        <thead>
+          <tr style="background-color: #6366f1; color: white; font-weight: bold;">
+            ${headers.map(h => `<th style="padding: 8px;">${escapeHtml(h)}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map(row => `<tr>${row.map(cell => `<td style="padding: 6px;">${escapeHtml(sanitizeSpreadsheetCell(cell))}</td>`).join('')}</tr>`).join('')}
+        </tbody>
+      </table>
+    </body>
+    </html>
+  `;
+
+  const blob = new Blob([htmlContent], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  link.style.visibility = 'hidden';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+// Safe CSV Exporter with BOM and formula-injection protection
+export const exportTableToCsv = ({ headers, rows, filename }) => {
+  const formatCsvCell = (val) => {
+    const safe = sanitizeSpreadsheetCell(val);
+    if (typeof val === 'number') return String(val);
+    return `"${String(safe).replace(/"/g, '""')}"`;
+  };
+  const csvLines = [
+    headers.map(h => formatCsvCell(h)).join(','),
+    ...rows.map(r => r.map(c => formatCsvCell(c)).join(','))
+  ].join('\n');
+
+  const blob = new Blob(['\uFEFF' + csvLines], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  link.style.visibility = 'hidden';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 };

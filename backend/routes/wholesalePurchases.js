@@ -1,8 +1,82 @@
 import express from 'express';
 import WholesalePurchase from '../models/WholesalePurchase.js';
 import Transaction from '../models/Transaction.js';
+import {
+  escapeRegex,
+  round2,
+  isFinitePositive,
+  isFiniteNonNegative,
+  isValidObjectId,
+  parseValidDate,
+  parseStartEndBounds
+} from '../utils/validation.js';
 
 const router = express.Router();
+
+function resolveCanonicalSeller(sellerName, customSellerName) {
+  const effectiveSeller = (typeof sellerName === 'string' ? sellerName : '').trim();
+  let canonicalSeller = 'Other';
+  let canonicalCustomSeller = typeof customSellerName === 'string' ? customSellerName.trim() : '';
+
+  if (effectiveSeller.toLowerCase() === 'dev') {
+    canonicalSeller = 'Dev';
+    canonicalCustomSeller = '';
+  } else if (effectiveSeller.toLowerCase() === 'sneh') {
+    canonicalSeller = 'Sneh';
+    canonicalCustomSeller = '';
+  } else if (effectiveSeller.toLowerCase() === 'other') {
+    canonicalSeller = 'Other';
+  } else {
+    canonicalSeller = 'Other';
+    if (!canonicalCustomSeller) {
+      canonicalCustomSeller = effectiveSeller;
+    }
+  }
+  return { canonicalSeller, canonicalCustomSeller };
+}
+
+function getDisplaySeller(purchase) {
+  return purchase.sellerName === 'Other' && purchase.customSellerName
+    ? purchase.customSellerName
+    : purchase.sellerName;
+}
+
+async function syncLinkedTransaction(purchase) {
+  const displaySeller = getDisplaySeller(purchase);
+  const txPayload = {
+    date: purchase.date,
+    description: `[Wholesale: ${displaySeller}] ${purchase.description} (${purchase.quantity} pcs @ ₹${purchase.unitPrice})`,
+    category: 'Purchase',
+    type: 'Debit',
+    amount: round2(purchase.paidAmount),
+    isHandCash: (purchase.paymentMode || '').toLowerCase().includes('cash'),
+    isWholesalePurchase: true,
+    sellerName: displaySeller,
+    quantity: purchase.quantity,
+    unitPrice: purchase.unitPrice,
+    totalAmount: round2(purchase.totalAmount),
+    paidAmount: round2(purchase.paidAmount),
+    pendingAmount: round2(purchase.pendingAmount),
+    paymentStatus: purchase.paymentStatus,
+    billNumber: purchase.billNumber || '',
+    wholesalePurchaseId: purchase._id
+  };
+
+  if (purchase.linkedTransactionId) {
+    const updatedTx = await Transaction.findByIdAndUpdate(
+      purchase.linkedTransactionId,
+      { $set: txPayload },
+      { new: true }
+    );
+    if (updatedTx) return updatedTx;
+  }
+
+  const newTx = new Transaction(txPayload);
+  const savedTx = await newTx.save();
+  purchase.linkedTransactionId = savedTx._id;
+  await purchase.save();
+  return savedTx;
+}
 
 // GET all wholesale purchases with optional filtering
 router.get('/', async (req, res) => {
@@ -10,11 +84,11 @@ router.get('/', async (req, res) => {
     const { sellerName, paymentStatus, startDate, endDate, search } = req.query;
     const filter = {};
 
-    if (sellerName && sellerName !== 'All') {
-      filter.sellerName = new RegExp(`^${sellerName}$`, 'i');
+    if (typeof sellerName === 'string' && sellerName.trim() && sellerName !== 'All') {
+      filter.sellerName = new RegExp(`^${escapeRegex(sellerName.trim())}$`, 'i');
     }
 
-    if (paymentStatus && paymentStatus !== 'All') {
+    if (typeof paymentStatus === 'string' && paymentStatus !== 'All') {
       if (paymentStatus === 'Done' || paymentStatus === 'Paid') {
         filter.paymentStatus = { $in: ['Done', 'Paid'] };
       } else {
@@ -23,24 +97,20 @@ router.get('/', async (req, res) => {
     }
 
     if (startDate || endDate) {
-      filter.date = {};
-      if (startDate) {
-        const s = new Date(startDate);
-        s.setHours(0, 0, 0, 0);
-        filter.date.$gte = s;
-      }
-      if (endDate) {
-        const e = new Date(endDate);
-        e.setHours(23, 59, 59, 999);
-        filter.date.$lte = e;
+      const { start, end } = parseStartEndBounds(startDate, endDate);
+      if (start || end) {
+        filter.date = {};
+        if (start) filter.date.$gte = start;
+        if (end) filter.date.$lte = end;
       }
     }
 
-    if (search && search.trim()) {
-      const q = search.trim();
+    if (typeof search === 'string' && search.trim()) {
+      const q = escapeRegex(search.trim());
       filter.$or = [
         { description: { $regex: q, $options: 'i' } },
         { sellerName: { $regex: q, $options: 'i' } },
+        { customSellerName: { $regex: q, $options: 'i' } },
         { billNumber: { $regex: q, $options: 'i' } },
         { notes: { $regex: q, $options: 'i' } }
       ];
@@ -56,6 +126,9 @@ router.get('/', async (req, res) => {
 // GET single wholesale purchase by ID
 router.get('/:id', async (req, res) => {
   try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid wholesale purchase ID' });
+    }
     const purchase = await WholesalePurchase.findById(req.params.id);
     if (!purchase) {
       return res.status(404).json({ message: 'Wholesale purchase not found' });
@@ -82,65 +155,48 @@ router.post('/', async (req, res) => {
       paymentMode,
       billNumber,
       notes
-    } = req.body;
+    } = req.body || {};
 
-    let effectiveSeller = (sellerName || '').trim();
+    const effectiveSeller = (typeof sellerName === 'string' ? sellerName : '').trim();
     if (!effectiveSeller) {
       return res.status(400).json({ message: 'Seller name is required' });
     }
 
-    let canonicalSeller = 'Other';
-    let canonicalCustomSeller = customSellerName ? customSellerName.trim() : '';
-
-    if (effectiveSeller.toLowerCase() === 'dev') {
-      canonicalSeller = 'Dev';
-      canonicalCustomSeller = '';
-    } else if (effectiveSeller.toLowerCase() === 'sneh') {
-      canonicalSeller = 'Sneh';
-      canonicalCustomSeller = '';
-    } else if (effectiveSeller.toLowerCase() === 'other') {
-      canonicalSeller = 'Other';
-      if (!canonicalCustomSeller && customSellerName) {
-        canonicalCustomSeller = customSellerName.trim();
-      }
-    } else {
-      canonicalSeller = 'Other';
-      if (!canonicalCustomSeller) {
-        canonicalCustomSeller = effectiveSeller;
-      }
+    const { canonicalSeller, canonicalCustomSeller } = resolveCanonicalSeller(sellerName, customSellerName);
+    if (canonicalSeller === 'Other' && !canonicalCustomSeller) {
+      return res.status(400).json({ message: 'Please specify wholesaler name for Other seller' });
     }
 
-    if (!description || !description.trim()) {
+    if (typeof description !== 'string' || !description.trim()) {
       return res.status(400).json({ message: 'Product / Goods description is required' });
     }
 
-    const parsedQty = Number(quantity);
-    if (isNaN(parsedQty) || parsedQty <= 0) {
+    if (!isFinitePositive(quantity)) {
       return res.status(400).json({ message: 'Quantity bought must be a valid number greater than 0' });
     }
+    const parsedQty = Number(quantity);
 
-    const parsedPrice = Number(unitPrice);
-    if (isNaN(parsedPrice) || parsedPrice <= 0) {
+    if (!isFinitePositive(unitPrice)) {
       return res.status(400).json({ message: 'Price of product must be a valid number greater than 0' });
     }
+    const parsedPrice = Number(unitPrice);
 
-    // Automatically calculate/verify total: qty * unitPrice
-    const calculatedTotal = Math.round(parsedQty * parsedPrice * 100) / 100;
-    const finalTotal = totalAmount ? Number(totalAmount) : calculatedTotal;
-    if (isNaN(finalTotal) || finalTotal <= 0) {
+    const calculatedTotal = round2(parsedQty * parsedPrice);
+    const finalTotal = totalAmount !== undefined && totalAmount !== null && totalAmount !== ''
+      ? round2(totalAmount)
+      : calculatedTotal;
+    if (!isFinitePositive(finalTotal)) {
       return res.status(400).json({ message: 'Total amount must be greater than 0' });
     }
 
-    // Normalized payment status
-    let normalizedStatus = (paymentStatus || 'Pending').trim();
+    let normalizedStatus = (typeof paymentStatus === 'string' ? paymentStatus : 'Pending').trim();
     if (normalizedStatus === 'Paid') normalizedStatus = 'Done';
     if (!['Done', 'Pending', 'Partial'].includes(normalizedStatus)) {
       return res.status(400).json({ message: 'Payment status must be Done, Pending, or Partial' });
     }
 
-    // Payment validation
-    let finalPaid = Number(paidAmount || 0);
-    if (isNaN(finalPaid) || finalPaid < 0) {
+    let finalPaid = paidAmount !== undefined && paidAmount !== null && paidAmount !== '' ? round2(paidAmount) : 0;
+    if (!isFiniteNonNegative(paidAmount !== undefined && paidAmount !== null && paidAmount !== '' ? paidAmount : 0)) {
       return res.status(400).json({ message: 'Paid amount cannot be negative' });
     }
 
@@ -164,11 +220,22 @@ router.post('/', async (req, res) => {
       });
     }
 
-    const finalPending = Math.max(0, Math.round((finalTotal - finalPaid) * 100) / 100);
+    const finalPending = Math.max(0, round2(finalTotal - finalPaid));
 
-    const purchaseDate = date ? new Date(date) : new Date();
+    let purchaseDate = new Date();
+    if (date) {
+      const parsedDate = parseValidDate(date);
+      if (!parsedDate) {
+        return res.status(400).json({ message: 'Invalid purchase date provided' });
+      }
+      purchaseDate = parsedDate;
+    }
 
-    // 2. Create and Save WholesalePurchase
+    const mode = typeof paymentMode === 'string' && paymentMode.trim() ? paymentMode.trim() : 'Cash';
+    const paymentHistory = finalPaid > 0
+      ? [{ amount: finalPaid, paymentMode: mode, date: purchaseDate, notes: 'Initial purchase payment' }]
+      : [];
+
     const newPurchase = new WholesalePurchase({
       sellerName: canonicalSeller,
       customSellerName: canonicalCustomSeller,
@@ -180,39 +247,16 @@ router.post('/', async (req, res) => {
       paymentStatus: normalizedStatus,
       paidAmount: finalPaid,
       pendingAmount: finalPending,
-      paymentMode: paymentMode || 'Cash',
-      billNumber: billNumber ? billNumber.trim() : '',
-      notes: notes ? notes.trim() : ''
+      paymentMode: mode,
+      billNumber: typeof billNumber === 'string' ? billNumber.trim() : '',
+      notes: typeof notes === 'string' ? notes.trim() : '',
+      paymentHistory
     });
 
     const savedPurchase = await newPurchase.save();
 
-    // 3. Automatically Create Linked Transaction in Expenses & Cash Ledger
-    // Ensures this entry immediately shows up in Expenses page & Main Dashboard!
     try {
-      const displaySeller = (canonicalSeller === 'Other' && canonicalCustomSeller) ? canonicalCustomSeller : canonicalSeller;
-      const linkedTx = new Transaction({
-        date: purchaseDate,
-        description: `[Wholesale: ${displaySeller}] ${description.trim()} (${parsedQty} pcs @ ₹${parsedPrice})`,
-        category: 'Purchase',
-        type: 'Debit',
-        amount: finalPaid,
-        isHandCash: (paymentMode || '').toLowerCase().includes('cash'),
-        isWholesalePurchase: true,
-        sellerName: displaySeller,
-        quantity: parsedQty,
-        unitPrice: parsedPrice,
-        totalAmount: finalTotal,
-        paidAmount: finalPaid,
-        pendingAmount: finalPending,
-        paymentStatus: normalizedStatus,
-        billNumber: billNumber ? billNumber.trim() : '',
-        wholesalePurchaseId: savedPurchase._id
-      });
-
-      const savedTx = await linkedTx.save();
-      savedPurchase.linkedTransactionId = savedTx._id;
-      await savedPurchase.save();
+      await syncLinkedTransaction(savedPurchase);
     } catch (txErr) {
       console.warn('Could not auto-link Transaction for wholesale purchase:', txErr.message);
     }
@@ -223,10 +267,77 @@ router.post('/', async (req, res) => {
   }
 });
 
+// POST /settle-seller: Batch settle all pending/partial bills for a wholesaler
+router.post('/settle-seller', async (req, res) => {
+  try {
+    const { sellerName, paymentMode, notes } = req.body || {};
+    if (typeof sellerName !== 'string' || !sellerName.trim()) {
+      return res.status(400).json({ message: 'Seller name is required' });
+    }
+    const target = sellerName.trim();
+    const mode = typeof paymentMode === 'string' && paymentMode.trim() ? paymentMode.trim() : 'Cash';
+
+    const query = {
+      pendingAmount: { $gt: 0 },
+      $or: [
+        { sellerName: new RegExp(`^${escapeRegex(target)}$`, 'i') },
+        { customSellerName: new RegExp(`^${escapeRegex(target)}$`, 'i') }
+      ]
+    };
+
+    const pendingPurchases = await WholesalePurchase.find(query);
+    if (pendingPurchases.length === 0) {
+      return res.status(404).json({ message: `No pending wholesale purchases found for ${target}` });
+    }
+
+    const updatedPurchases = [];
+    let totalSettled = 0;
+
+    for (const purchase of pendingPurchases) {
+      const rem = round2(purchase.totalAmount - purchase.paidAmount);
+      if (rem <= 0) continue;
+
+      purchase.paidAmount = round2(purchase.totalAmount);
+      purchase.pendingAmount = 0;
+      purchase.paymentStatus = 'Done';
+      purchase.paymentMode = mode;
+      purchase.paymentHistory.push({
+        amount: rem,
+        paymentMode: mode,
+        date: new Date(),
+        notes: typeof notes === 'string' && notes.trim() ? notes.trim() : `Bulk settlement for ${target}`
+      });
+      if (typeof notes === 'string' && notes.trim()) {
+        purchase.notes = purchase.notes
+          ? `${purchase.notes} | Settled ₹${rem}: ${notes.trim()}`
+          : `Settled ₹${rem}: ${notes.trim()}`;
+      }
+
+      const saved = await purchase.save();
+      await syncLinkedTransaction(saved);
+      updatedPurchases.push(saved);
+      totalSettled = round2(totalSettled + rem);
+    }
+
+    res.json({
+      message: `Settled ${updatedPurchases.length} pending bill(s) for ${target} totaling ₹${totalSettled}`,
+      settledCount: updatedPurchases.length,
+      totalSettled,
+      purchases: updatedPurchases
+    });
+  } catch (error) {
+    res.status(400).json({ message: 'Error settling seller balance', error: error.message });
+  }
+});
+
 // PUT (update) an existing wholesale purchase
 router.put('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: 'Invalid wholesale purchase ID' });
+    }
+
     const {
       sellerName,
       customSellerName,
@@ -240,64 +351,72 @@ router.put('/:id', async (req, res) => {
       paymentMode,
       billNumber,
       notes
-    } = req.body;
+    } = req.body || {};
 
     const existing = await WholesalePurchase.findById(id);
     if (!existing) {
       return res.status(404).json({ message: 'Wholesale purchase not found' });
     }
 
-    // Validation
     if (sellerName !== undefined) {
-      let s = sellerName.trim();
-      if (!s) return res.status(400).json({ message: 'Seller name cannot be empty' });
-      if (s.toLowerCase() === 'dev') {
-        existing.sellerName = 'Dev';
-        existing.customSellerName = '';
-      } else if (s.toLowerCase() === 'sneh') {
-        existing.sellerName = 'Sneh';
-        existing.customSellerName = '';
-      } else if (s.toLowerCase() === 'other') {
-        existing.sellerName = 'Other';
-        if (customSellerName !== undefined) {
-          existing.customSellerName = customSellerName.trim();
-        }
-      } else {
-        existing.sellerName = 'Other';
-        existing.customSellerName = (customSellerName !== undefined && customSellerName.trim()) ? customSellerName.trim() : s;
+      if (typeof sellerName !== 'string' || !sellerName.trim()) {
+        return res.status(400).json({ message: 'Seller name cannot be empty' });
       }
+      const { canonicalSeller, canonicalCustomSeller } = resolveCanonicalSeller(sellerName, customSellerName);
+      existing.sellerName = canonicalSeller;
+      existing.customSellerName = canonicalCustomSeller;
     } else if (customSellerName !== undefined) {
-      existing.customSellerName = customSellerName.trim();
+      existing.customSellerName = typeof customSellerName === 'string' ? customSellerName.trim() : '';
     }
+
     if (description !== undefined) {
-      if (!description.trim()) return res.status(400).json({ message: 'Description cannot be empty' });
+      if (typeof description !== 'string' || !description.trim()) {
+        return res.status(400).json({ message: 'Description cannot be empty' });
+      }
       existing.description = description.trim();
     }
     if (quantity !== undefined) {
-      const q = Number(quantity);
-      if (isNaN(q) || q <= 0) return res.status(400).json({ message: 'Quantity must be greater than 0' });
-      existing.quantity = q;
+      if (!isFinitePositive(quantity)) return res.status(400).json({ message: 'Quantity must be greater than 0' });
+      existing.quantity = Number(quantity);
     }
     if (unitPrice !== undefined) {
-      const p = Number(unitPrice);
-      if (isNaN(p) || p <= 0) return res.status(400).json({ message: 'Price of product must be greater than 0' });
-      existing.unitPrice = p;
+      if (!isFinitePositive(unitPrice)) return res.status(400).json({ message: 'Price of product must be greater than 0' });
+      existing.unitPrice = Number(unitPrice);
     }
 
-    // Auto calculate total
-    const computedTotal = Math.round(existing.quantity * existing.unitPrice * 100) / 100;
-    existing.totalAmount = totalAmount ? Number(totalAmount) : computedTotal;
+    const computedTotal = round2(existing.quantity * existing.unitPrice);
+    existing.totalAmount = (totalAmount !== undefined && totalAmount !== null && totalAmount !== '')
+      ? round2(totalAmount)
+      : computedTotal;
 
-    if (date !== undefined) existing.date = new Date(date);
-    if (paymentMode !== undefined) existing.paymentMode = paymentMode;
-    if (billNumber !== undefined) existing.billNumber = billNumber.trim();
-    if (notes !== undefined) existing.notes = notes.trim();
+    if (!isFinitePositive(existing.totalAmount)) {
+      return res.status(400).json({ message: 'Total amount must be greater than 0' });
+    }
 
-    let status = paymentStatus ? paymentStatus.trim() : existing.paymentStatus;
+    if (date !== undefined) {
+      const parsedDate = parseValidDate(date);
+      if (!parsedDate) return res.status(400).json({ message: 'Invalid date provided' });
+      existing.date = parsedDate;
+    }
+    if (paymentMode !== undefined && typeof paymentMode === 'string' && paymentMode.trim()) {
+      existing.paymentMode = paymentMode.trim();
+    }
+    if (billNumber !== undefined) existing.billNumber = typeof billNumber === 'string' ? billNumber.trim() : '';
+    if (notes !== undefined) existing.notes = typeof notes === 'string' ? notes.trim() : '';
+
+    let status = typeof paymentStatus === 'string' ? paymentStatus.trim() : existing.paymentStatus;
     if (status === 'Paid') status = 'Done';
+    if (!['Done', 'Pending', 'Partial'].includes(status)) {
+      return res.status(400).json({ message: 'Payment status must be Done, Pending, or Partial' });
+    }
 
-    let paid = paidAmount !== undefined ? Number(paidAmount) : existing.paidAmount;
-    if (isNaN(paid) || paid < 0) return res.status(400).json({ message: 'Paid amount cannot be negative' });
+    let paid = existing.paidAmount;
+    if (paidAmount !== undefined && paidAmount !== null && paidAmount !== '') {
+      if (!isFiniteNonNegative(paidAmount)) {
+        return res.status(400).json({ message: 'Paid amount cannot be negative' });
+      }
+      paid = round2(paidAmount);
+    }
 
     if (status === 'Done') {
       paid = existing.totalAmount;
@@ -319,43 +438,12 @@ router.put('/:id', async (req, res) => {
 
     existing.paymentStatus = status;
     existing.paidAmount = paid;
-    existing.pendingAmount = Math.max(0, Math.round((existing.totalAmount - paid) * 100) / 100);
+    existing.pendingAmount = Math.max(0, round2(existing.totalAmount - paid));
 
     const updatedPurchase = await existing.save();
 
-    // Synchronize linked Transaction in Expenses
     try {
-      const displaySeller = existing.sellerName === 'Other' && existing.customSellerName 
-        ? existing.customSellerName 
-        : existing.sellerName;
-
-      const txPayload = {
-        date: existing.date,
-        description: `[Wholesale: ${displaySeller}] ${existing.description} (${existing.quantity} pcs @ ₹${existing.unitPrice})`,
-        category: 'Purchase',
-        type: 'Debit',
-        amount: existing.paidAmount,
-        isHandCash: (existing.paymentMode || '').toLowerCase().includes('cash'),
-        isWholesalePurchase: true,
-        sellerName: displaySeller,
-        quantity: existing.quantity,
-        unitPrice: existing.unitPrice,
-        totalAmount: existing.totalAmount,
-        paidAmount: existing.paidAmount,
-        pendingAmount: existing.pendingAmount,
-        paymentStatus: existing.paymentStatus,
-        billNumber: existing.billNumber || '',
-        wholesalePurchaseId: existing._id
-      };
-
-      if (existing.linkedTransactionId) {
-        await Transaction.findByIdAndUpdate(existing.linkedTransactionId, { $set: txPayload });
-      } else {
-        const newTx = new Transaction(txPayload);
-        const savedTx = await newTx.save();
-        existing.linkedTransactionId = savedTx._id;
-        await existing.save();
-      }
+      await syncLinkedTransaction(updatedPurchase);
     } catch (txErr) {
       console.warn('Could not sync linked Transaction on update:', txErr.message);
     }
@@ -366,54 +454,73 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// PATCH pay: Record a quick payment towards an existing pending wholesale purchase
+// PATCH pay: Atomically record a quick payment towards an existing pending wholesale purchase
 router.patch('/:id/pay', async (req, res) => {
   try {
     const { id } = req.params;
-    const { paymentAmount, paymentMode, notes } = req.body;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: 'Invalid wholesale purchase ID' });
+    }
 
-    const purchase = await WholesalePurchase.findById(id);
-    if (!purchase) {
+    const { paymentAmount, paymentMode, notes } = req.body || {};
+    if (!isFinitePositive(paymentAmount)) {
+      return res.status(400).json({ message: 'Payment amount must be a valid number greater than 0' });
+    }
+    const payVal = round2(paymentAmount);
+
+    const existing = await WholesalePurchase.findById(id);
+    if (!existing) {
       return res.status(404).json({ message: 'Wholesale purchase not found' });
     }
 
-    const payVal = Number(paymentAmount);
-    if (isNaN(payVal) || payVal <= 0) {
-      return res.status(400).json({ message: 'Payment amount must be greater than 0' });
-    }
-
-    const newPaid = Math.round((purchase.paidAmount + payVal) * 100) / 100;
-    if (newPaid > purchase.totalAmount) {
+    const expectedPrevPaid = round2(existing.paidAmount);
+    const newPaid = round2(expectedPrevPaid + payVal);
+    if (newPaid > round2(existing.totalAmount)) {
       return res.status(400).json({
-        message: `Payment of ₹${payVal} exceeds remaining pending balance of ₹${purchase.pendingAmount}`
+        message: `Payment of ₹${payVal} exceeds remaining pending balance of ₹${round2(existing.totalAmount - expectedPrevPaid)}`
       });
     }
 
-    purchase.paidAmount = newPaid;
-    purchase.pendingAmount = Math.max(0, Math.round((purchase.totalAmount - newPaid) * 100) / 100);
-    purchase.paymentStatus = purchase.pendingAmount <= 0 ? 'Done' : 'Partial';
+    const newPending = Math.max(0, round2(existing.totalAmount - newPaid));
+    const newStatus = newPending <= 0 ? 'Done' : 'Partial';
+    const nextMode = typeof paymentMode === 'string' && paymentMode.trim() ? paymentMode.trim() : existing.paymentMode;
+    const noteText = typeof notes === 'string' ? notes.trim() : '';
+    const nextNotes = noteText
+      ? (existing.notes ? `${existing.notes} | Paid ₹${payVal}: ${noteText}` : `Paid ₹${payVal}: ${noteText}`)
+      : existing.notes;
 
-    if (paymentMode) purchase.paymentMode = paymentMode;
-    if (notes) {
-      purchase.notes = purchase.notes ? `${purchase.notes} | Paid ₹${payVal}: ${notes}` : `Paid ₹${payVal}: ${notes}`;
+    // Atomic conditional update prevents concurrent double-payment race condition
+    const updatedPurchase = await WholesalePurchase.findOneAndUpdate(
+      { _id: id, paidAmount: existing.paidAmount },
+      {
+        $set: {
+          paidAmount: newPaid,
+          pendingAmount: newPending,
+          paymentStatus: newStatus,
+          paymentMode: nextMode,
+          notes: nextNotes
+        },
+        $push: {
+          paymentHistory: {
+            amount: payVal,
+            paymentMode: nextMode,
+            date: new Date(),
+            notes: noteText
+          }
+        }
+      },
+      { new: true }
+    );
+
+    if (!updatedPurchase) {
+      return res.status(409).json({ message: 'Payment conflict detected. Please refresh and try again.' });
     }
 
-    const updatedPurchase = await purchase.save();
-
-    // Update linked Transaction
+    // Update or create linked Transaction (including isHandCash update!)
     try {
-      if (purchase.linkedTransactionId) {
-        await Transaction.findByIdAndUpdate(purchase.linkedTransactionId, {
-          $set: {
-            amount: purchase.paidAmount,
-            paidAmount: purchase.paidAmount,
-            pendingAmount: purchase.pendingAmount,
-            paymentStatus: purchase.paymentStatus
-          }
-        });
-      }
+      await syncLinkedTransaction(updatedPurchase);
     } catch (txErr) {
-      console.warn('Could not update linked transaction on payment:', txErr.message);
+      console.warn('Could not sync linked transaction on payment:', txErr.message);
     }
 
     res.json(updatedPurchase);
@@ -426,12 +533,15 @@ router.patch('/:id/pay', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      return res.status(400).json({ message: 'Invalid wholesale purchase ID' });
+    }
+
     const purchase = await WholesalePurchase.findById(id);
     if (!purchase) {
       return res.status(404).json({ message: 'Wholesale purchase not found' });
     }
 
-    // Delete linked transaction in Expenses
     try {
       if (purchase.linkedTransactionId) {
         await Transaction.findByIdAndDelete(purchase.linkedTransactionId);

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Calculator, Check, AlertCircle, DollarSign, ArrowRight, Layers, Users, RefreshCw, PieChart, Sparkles } from 'lucide-react';
+import { getTodayLocalDate, isInternalTransferCategory } from '../utils/helpers';
 
 export default function DividendCalculatorModal({ 
   isOpen = true, 
@@ -51,8 +52,8 @@ export default function DividendCalculatorModal({
     'Moksh Shah': 20
   });
 
-  const [netProfitInput, setNetProfitInput] = useState('1000000');
-  const [periodName, setPeriodName] = useState('FY 2025-26 Q1');
+  const [netProfitInput, setNetProfitInput] = useState('0');
+  const [periodName, setPeriodName] = useState('FY 2026-27 Q1');
   const [isPosting, setIsPosting] = useState(false);
   const [postedSuccess, setPostedSuccess] = useState(false);
 
@@ -70,22 +71,24 @@ export default function DividendCalculatorModal({
     }
   }, [partnerTransactions]);
 
-  // Calculate default net profit from operating ledger if available
+  // Calculate default net profit from operating ledger (excluding internal bank<->cash transfers)
   useEffect(() => {
     if (transactions.length > 0) {
-      const revenue = transactions.filter(t => t.type === 'Credit').reduce((sum, t) => sum + t.amount, 0);
-      const expenses = transactions.filter(t => t.type === 'Debit').reduce((sum, t) => sum + t.amount, 0);
-      const calculatedProfit = Math.max(0, revenue - expenses);
-      if (calculatedProfit > 0) {
-        setNetProfitInput(calculatedProfit.toString());
-      }
+      const revenue = transactions
+        .filter(t => t.type === 'Credit' && !isInternalTransferCategory(t.category))
+        .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+      const expenses = transactions
+        .filter(t => t.type === 'Debit' && !isInternalTransferCategory(t.category))
+        .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+      const calculatedProfit = Math.max(0, Math.round((revenue - expenses) * 100) / 100);
+      setNetProfitInput(calculatedProfit.toString());
     }
   }, [transactions]);
 
   if (!isEmbedded && !isOpen) return null;
 
   const totalPct = partnersList.reduce((sum, p) => sum + (parseFloat(equityPcts[p]) || 0), 0);
-  const isValidPct = Math.abs(totalPct - 100) < 0.1;
+  const isValidPct = Math.abs(totalPct - 100) < 0.01;
 
   const profitVal = parseFloat(netProfitInput) || 0;
 
@@ -144,13 +147,13 @@ export default function DividendCalculatorModal({
     try {
       for (const partner of partnersList) {
         const pct = parseFloat(equityPcts[partner]) || 0;
-        const amount = (profitVal * pct) / 100;
+        const amount = Math.round(((profitVal * pct) / 100) * 100) / 100;
         if (amount > 0) {
           await onPostShareDistribution({
             partnerName: partner,
             type: 'Share Distribution',
             amount: amount,
-            date: new Date().toISOString().split('T')[0],
+            date: getTodayLocalDate(),
             description: `Dividend Distribution - ${periodName} (${pct}% equity share)`
           });
         }
