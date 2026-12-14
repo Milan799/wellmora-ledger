@@ -2,7 +2,7 @@ import React, { useState, useRef, useMemo } from 'react';
 import { X, Download, Printer, ShieldCheck, Calendar } from 'lucide-react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
-import { matchesDateRange } from '../utils/helpers';
+import { matchesDateRange, isNativeMobileApp, saveExportedFile } from '../utils/helpers';
 
 export default function PartnerCapitalStatement({ isOpen, onClose, partnerTransactions = [], initialPartnerName = 'Milan Javiya' }) {
   const [selectedPartner, setSelectedPartner] = useState(initialPartnerName);
@@ -97,7 +97,16 @@ export default function PartnerCapitalStatement({ isOpen, onClose, partnerTransa
         heightLeft -= pageHeight;
       }
 
-      pdf.save(`Capital_Statement_${currentPartner.replace(/\s+/g, '_')}.pdf`);
+      const pdfFilename = `Capital_Statement_${currentPartner.replace(/\s+/g, '_')}.pdf`;
+      if (isNativeMobileApp()) {
+        await saveExportedFile({
+          filename: pdfFilename,
+          mimeType: 'application/pdf',
+          base64Data: pdf.output('datauristring')
+        });
+      } else {
+        pdf.save(pdfFilename);
+      }
     } catch (err) {
       console.error('Canvas PDF Export Failed, triggering direct jsPDF fallback:', err);
       try {
@@ -143,7 +152,16 @@ export default function PartnerCapitalStatement({ isOpen, onClose, partnerTransa
           y += 6;
         });
 
-        doc.save(`Capital_Statement_${currentPartner.replace(/\s+/g, '_')}.pdf`);
+        const pdfFilename = `Capital_Statement_${currentPartner.replace(/\s+/g, '_')}.pdf`;
+        if (isNativeMobileApp()) {
+          await saveExportedFile({
+            filename: pdfFilename,
+            mimeType: 'application/pdf',
+            base64Data: doc.output('datauristring')
+          });
+        } else {
+          doc.save(pdfFilename);
+        }
       } catch (fallbackErr) {
         alert('Could not download PDF automatically. Please click Print and choose "Save as PDF".');
       }

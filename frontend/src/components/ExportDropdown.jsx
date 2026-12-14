@@ -3,6 +3,7 @@ import { Download, ChevronDown, Calendar, X } from 'lucide-react';
 
 export default function ExportDropdown({ onExport }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -15,8 +16,21 @@ export default function ExportDropdown({ onExport }) {
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('touchstart', handleOutsideClick);
+    };
   }, []);
+
+  const toggleDropdown = () => {
+    if (!isOpen && dropdownRef.current && typeof window !== 'undefined') {
+      const rect = dropdownRef.current.getBoundingClientRect();
+      // Align right if opening leftward keeps the 192px menu inside the viewport
+      setAlignRight(rect.left + 200 > window.innerWidth && rect.right >= 192);
+    }
+    setIsOpen((prev) => !prev);
+  };
 
   const handleSelect = (range) => {
     if (range === 'custom') {
@@ -42,7 +56,7 @@ export default function ExportDropdown({ onExport }) {
       <div className="relative inline-block text-left" ref={dropdownRef}>
         <button
           type="button"
-          onClick={() => setIsOpen(!isOpen)}
+          onClick={toggleDropdown}
           className="px-3.5 py-2 bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 rounded-xl text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all duration-200 whitespace-nowrap"
         >
           <Download size={14} />
@@ -51,26 +65,30 @@ export default function ExportDropdown({ onExport }) {
         </button>
 
         {isOpen && (
-          <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-48 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-xl z-30 animate-fade-in py-1">
+          <div className={`absolute ${alignRight ? 'right-0' : 'left-0 sm:left-auto sm:right-0'} mt-2 w-48 max-w-[calc(100vw-1.5rem)] rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/80 shadow-xl z-30 animate-fade-in py-1`}>
             <button
+              type="button"
               onClick={() => handleSelect('monthly')}
               className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors"
             >
               📅 Export This Month
             </button>
             <button
+              type="button"
               onClick={() => handleSelect('quarterly')}
               className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors"
             >
               📊 Export This Quarter
             </button>
             <button
+              type="button"
               onClick={() => handleSelect('yearly')}
               className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors"
             >
               📈 Export This Year
             </button>
             <button
+              type="button"
               onClick={() => handleSelect('custom')}
               className="w-full text-left px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer transition-colors border-t border-slate-100 dark:border-slate-800 mt-1 pt-2"
             >
@@ -78,6 +96,7 @@ export default function ExportDropdown({ onExport }) {
             </button>
             <div className="border-t border-slate-100 dark:border-slate-800 my-1"></div>
             <button
+              type="button"
               onClick={() => handleSelect('all')}
               className="w-full text-left px-4 py-2.5 text-xs font-bold text-violet-600 dark:text-violet-400 hover:bg-violet-500/10 cursor-pointer transition-colors"
             >

@@ -3,6 +3,17 @@
  * Ensures clean date handling, timezone preservation (local YYYY-MM-DD),
  * internal-transfer classification, and XSS/formula-safe spreadsheet exports.
  */
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+const NativeFileExport = registerPlugin('NativeFileExport');
+
+export const isNativeMobileApp = () => {
+  try {
+    return Boolean(Capacitor?.isNativePlatform?.());
+  } catch {
+    return false;
+  }
+};
 
 // Returns current local date in YYYY-MM-DD format (respects user's local timezone like IST UTC+05:30)
 export const getTodayLocalDate = () => {
@@ -164,6 +175,165 @@ export const sanitizeSpreadsheetCell = (val) => {
   return str;
 };
 
+let exportToastTimer = null;
+
+const removeExistingExportToast = () => {
+  if (typeof document === 'undefined') return;
+  const existing = document.getElementById('wm-native-export-toast');
+  if (existing) existing.remove();
+  if (exportToastTimer) {
+    clearTimeout(exportToastTimer);
+    exportToastTimer = null;
+  }
+};
+
+const showNativeExportToast = ({ filename, mimeType, location, isError = false, errorMessage = '' }) => {
+  if (typeof document === 'undefined') return;
+  removeExistingExportToast();
+
+  const toast = document.createElement('div');
+  toast.id = 'wm-native-export-toast';
+  toast.setAttribute('role', 'status');
+  toast.style.cssText = [
+    'position: fixed',
+    'left: 12px',
+    'right: 12px',
+    'bottom: calc(env(safe-area-inset-bottom, 0px) + 16px)',
+    'max-width: 440px',
+    'margin: 0 auto',
+    'z-index: 99999',
+    'border-radius: 16px',
+    'padding: 12px 14px',
+    'box-shadow: 0 18px 38px rgba(15, 23, 42, 0.35)',
+    'border: 1px solid ' + (isError ? 'rgba(244, 63, 94, 0.45)' : 'rgba(16, 185, 129, 0.45)'),
+    'background: #0f172a',
+    'color: #f8fafc',
+    'font-family: system-ui, -apple-system, sans-serif',
+    'display: flex',
+    'flex-direction: column',
+    'gap: 10px'
+  ].join(';');
+
+  const topRow = document.createElement('div');
+  topRow.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:10px;';
+
+  const textWrap = document.createElement('div');
+  textWrap.style.cssText = 'min-width:0;flex:1;';
+
+  const titleEl = document.createElement('div');
+  titleEl.style.cssText = 'font-size:12px;font-weight:800;color:' + (isError ? '#fda4af' : '#6ee7b7') + ';';
+  titleEl.textContent = isError ? 'Download Failed' : 'Saved to Downloads';
+
+  const subEl = document.createElement('div');
+  subEl.style.cssText = 'font-size:11px;font-weight:600;color:#cbd5e1;margin-top:2px;word-break:break-word;';
+  subEl.textContent = isError
+    ? (errorMessage || 'Unable to export file on this device.')
+    : (location || filename);
+
+  textWrap.appendChild(titleEl);
+  textWrap.appendChild(subEl);
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.textContent = '×';
+  closeBtn.setAttribute('aria-label', 'Close');
+  closeBtn.style.cssText = 'background:transparent;border:none;color:#94a3b8;font-size:18px;line-height:1;padding:2px 6px;cursor:pointer;';
+  closeBtn.onclick = removeExistingExportToast;
+
+  topRow.appendChild(textWrap);
+  topRow.appendChild(closeBtn);
+  toast.appendChild(topRow);
+
+  if (!isError) {
+    const actionsRow = document.createElement('div');
+    actionsRow.style.cssText = 'display:flex;align-items:center;gap:8px;';
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.textContent = 'Open File';
+    openBtn.style.cssText = 'flex:1;padding:8px 12px;border-radius:10px;border:none;background:#7c3aed;color:#ffffff;font-size:12px;font-weight:700;cursor:pointer;';
+    openBtn.onclick = async () => {
+      try {
+        await NativeFileExport.openFile({ filename, mimeType });
+      } catch (err) {
+        alert(err?.message || 'No app found to open this file. Try Share instead.');
+      }
+    };
+
+    const shareBtn = document.createElement('button');
+    shareBtn.type = 'button';
+    shareBtn.textContent = 'Share';
+    shareBtn.style.cssText = 'flex:1;padding:8px 12px;border-radius:10px;border:1px solid rgba(148, 163, 184, 0.35);background:rgba(255, 255, 255, 0.08);color:#f8fafc;font-size:12px;font-weight:700;cursor:pointer;';
+    shareBtn.onclick = async () => {
+      try {
+        await NativeFileExport.shareFile({ filename, mimeType });
+      } catch (err) {
+        alert(err?.message || 'Unable to share file.');
+      }
+    };
+
+    actionsRow.appendChild(openBtn);
+    actionsRow.appendChild(shareBtn);
+    toast.appendChild(actionsRow);
+  }
+
+  document.body.appendChild(toast);
+  exportToastTimer = setTimeout(removeExistingExportToast, 10000);
+};
+
+// Cross-platform file downloader (Native Capacitor Android/iOS + Web Browser)
+export const saveExportedFile = async ({ filename, mimeType, textData = null, base64Data = null }) => {
+  if (isNativeMobileApp()) {
+    try {
+      const res = await NativeFileExport.saveFile({
+        filename,
+        mimeType,
+        ...(base64Data !== null ? { base64Data } : { textData })
+      });
+      showNativeExportToast({
+        filename: res?.filename || filename,
+        mimeType: res?.mimeType || mimeType,
+        location: res?.location || `Downloads/${filename}`
+      });
+      return res;
+    } catch (err) {
+      console.error('Native mobile export failed:', err);
+      showNativeExportToast({
+        filename,
+        mimeType,
+        isError: true,
+        errorMessage: err?.message || 'Could not save file to device Downloads.'
+      });
+      throw err;
+    }
+  }
+
+  // Standard Web Browser download via Blob URL
+  let blob;
+  if (base64Data !== null) {
+    const rawBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+    const binary = atob(rawBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    blob = new Blob([bytes], { type: mimeType });
+  } else {
+    blob = new Blob([textData ?? ''], { type: mimeType });
+  }
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  link.style.visibility = 'hidden';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { success: true, filename };
+};
+
 // Safe MS Excel HTML Table Exporter with cleanup
 export const exportTableToExcel = ({ headers, rows, filename, sheetName = 'Report', title = '' }) => {
   const safeSheet = escapeHtml(sheetName);
@@ -206,16 +376,11 @@ export const exportTableToExcel = ({ headers, rows, filename, sheetName = 'Repor
     </html>
   `;
 
-  const blob = new Blob([htmlContent], { type: 'application/vnd.ms-excel;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  link.setAttribute('download', filename);
-  link.style.visibility = 'hidden';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return saveExportedFile({
+    filename,
+    mimeType: 'application/vnd.ms-excel;charset=utf-8;',
+    textData: htmlContent
+  });
 };
 
 // Safe CSV Exporter with BOM and formula-injection protection
@@ -230,14 +395,9 @@ export const exportTableToCsv = ({ headers, rows, filename }) => {
     ...rows.map(r => r.map(c => formatCsvCell(c)).join(','))
   ].join('\n');
 
-  const blob = new Blob(['\uFEFF' + csvLines], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  link.setAttribute('download', filename);
-  link.style.visibility = 'hidden';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return saveExportedFile({
+    filename,
+    mimeType: 'text/csv;charset=utf-8;',
+    textData: '\uFEFF' + csvLines
+  });
 };
