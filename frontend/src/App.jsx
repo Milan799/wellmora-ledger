@@ -241,6 +241,7 @@ export default function App() {
         } else {
           root.classList.remove('dark');
         }
+        applyColorThemeToDocument(colorTheme, nextTheme);
       });
     });
 

@@ -29,6 +29,19 @@ export const COLOR_THEMES = [
       text: '#faf5ec',
       muted: '#b5a796',
       glow: 'rgba(200, 147, 86, 0.20)'
+    },
+    slate: {
+      50: '#fcfaf5',
+      100: '#f6efe4',
+      200: '#eadcc8',
+      300: '#d8c3a5',
+      400: '#b5a796',
+      500: '#8b7a67',
+      600: '#695947',
+      700: '#3b2f23',
+      800: '#282018',
+      900: '#1a1510',
+      950: '#120f0b'
     }
   },
   {
@@ -56,6 +69,19 @@ export const COLOR_THEMES = [
       text: '#fcf6f4',
       muted: '#ba9f98',
       glow: 'rgba(207, 125, 103, 0.20)'
+    },
+    slate: {
+      50: '#fdf8f5',
+      100: '#f8ece6',
+      200: '#eed8ce',
+      300: '#dcc0b4',
+      400: '#ba9f98',
+      500: '#91766f',
+      600: '#6e5650',
+      700: '#3f2c26',
+      800: '#2c1e1a',
+      900: '#1d1411',
+      950: '#140e0c'
     }
   },
   {
@@ -83,6 +109,19 @@ export const COLOR_THEMES = [
       text: '#f3f7f4',
       muted: '#9bb0a1',
       glow: 'rgba(102, 143, 118, 0.20)'
+    },
+    slate: {
+      50: '#f7f9f4',
+      100: '#ecf1e7',
+      200: '#dae4d4',
+      300: '#c0ceb8',
+      400: '#9bb0a1',
+      500: '#728778',
+      600: '#536759',
+      700: '#293a2f',
+      800: '#1b2820',
+      900: '#121b15',
+      950: '#0c120e'
     }
   },
   {
@@ -110,6 +149,19 @@ export const COLOR_THEMES = [
       text: '#fcf5f7',
       muted: '#b89da5',
       glow: 'rgba(192, 123, 138, 0.20)'
+    },
+    slate: {
+      50: '#fcf7f8',
+      100: '#f6eaed',
+      200: '#ebd6dc',
+      300: '#d8bcc4',
+      400: '#b89da5',
+      500: '#8f747c',
+      600: '#6d545c',
+      700: '#3d2830',
+      800: '#2b1c22',
+      900: '#1d1317',
+      950: '#140d10'
     }
   },
   {
@@ -137,6 +189,19 @@ export const COLOR_THEMES = [
       text: '#faf6f2',
       muted: '#b2a294',
       glow: 'rgba(165, 124, 88, 0.20)'
+    },
+    slate: {
+      50: '#faf6f1',
+      100: '#f1e9df',
+      200: '#e3d5c5',
+      300: '#cfbeaa',
+      400: '#b2a294',
+      500: '#8a796b',
+      600: '#695a4e',
+      700: '#392d25',
+      800: '#271f1a',
+      900: '#1a1511',
+      950: '#120f0c'
     }
   },
   {
@@ -164,6 +229,19 @@ export const COLOR_THEMES = [
       text: '#f7f5fc',
       muted: '#a69db8',
       glow: 'rgba(143, 123, 184, 0.20)'
+    },
+    slate: {
+      50: '#faf8fc',
+      100: '#f0ebf6',
+      200: '#e1d7ed',
+      300: '#cbbfe0',
+      400: '#a69db8',
+      500: '#7f7593',
+      600: '#5f5672',
+      700: '#332b44',
+      800: '#231e30',
+      900: '#171420',
+      950: '#100e16'
     }
   },
   {
@@ -191,6 +269,19 @@ export const COLOR_THEMES = [
       text: '#f1f5f9',
       muted: '#94a3b8',
       glow: 'rgba(139, 92, 246, 0.18)'
+    },
+    slate: {
+      50: '#f8fafc',
+      100: '#f1f5f9',
+      200: '#e2e8f0',
+      300: '#cbd5e1',
+      400: '#94a3b8',
+      500: '#64748b',
+      600: '#475569',
+      700: '#334155',
+      800: '#1e293b',
+      900: '#0f172a',
+      950: '#020617'
     }
   }
 ];
@@ -217,9 +308,29 @@ export function applyColorThemeToDocument(themeId, mode = 'light') {
   root.style.setProperty('--wm-grad', cfg.gradient);
   root.style.setProperty('--wm-glow', pal.glow);
 
+  // Sync Tailwind slate scale variables so every component using slate-* matches the active theme
+  if (cfg.slate) {
+    Object.entries(cfg.slate).forEach(([shade, value]) => {
+      root.style.setProperty(`--color-slate-${shade}`, value);
+    });
+  }
+
   // Sync browser status bar theme-color meta tag
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
     metaTheme.setAttribute('content', pal.surface);
   }
+}
+
+export function initSavedThemeOnBoot() {
+  try {
+    const mode = localStorage.getItem('theme') || 'light';
+    const colorTheme = localStorage.getItem('colorTheme') || DEFAULT_COLOR_THEME;
+    if (mode === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+    applyColorThemeToDocument(colorTheme, mode);
+  } catch (_) {}
 }

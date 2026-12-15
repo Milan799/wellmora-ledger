@@ -2,6 +2,9 @@ import React, { StrictMode, Component } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
+import { initSavedThemeOnBoot } from './utils/themes'
+
+initSavedThemeOnBoot();
 
 // In Capacitor native mobile app, ensure any stray service workers or caches are completely cleared
 try {
@@ -68,22 +71,22 @@ class ErrorBoundary extends Component {
           padding: '24px',
           fontFamily: 'system-ui, -apple-system, sans-serif',
           textAlign: 'center',
-          backgroundColor: '#090d16',
-          color: '#f8fafc',
+          backgroundColor: 'var(--wm-bg, #120f0b)',
+          color: 'var(--wm-text, #faf5ec)',
           minHeight: '100vh',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center'
         }}>
-          <h1 style={{ fontSize: '22px', fontWeight: '900', color: '#F3E8D2', marginBottom: '8px' }}>
+          <h1 style={{ fontSize: '22px', fontWeight: '900', color: 'var(--wm-text, #faf5ec)', marginBottom: '8px' }}>
             Wellmora Ledger
           </h1>
-          <p style={{ fontSize: '12px', color: '#94a3b8', maxWidth: '320px', lineHeight: '1.5', marginBottom: '16px' }}>
+          <p style={{ fontSize: '12px', color: 'var(--wm-muted, #b5a796)', maxWidth: '320px', lineHeight: '1.5', marginBottom: '16px' }}>
             An unexpected error prevented the page from displaying.
           </p>
           <pre style={{
-            background: '#1e293b',
+            background: 'var(--wm-soft, #282018)',
             padding: '12px',
             borderRadius: '10px',
             fontSize: '11px',
@@ -103,7 +106,7 @@ class ErrorBoundary extends Component {
             style={{
               marginTop: '20px',
               padding: '12px 24px',
-              background: '#d97706',
+              background: 'var(--wm-grad, #d97706)',
               color: 'white',
               border: 'none',
               borderRadius: '12px',

@@ -35,28 +35,40 @@ export default function Pagination({
   };
 
   return (
-    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-400">
+    <div
+      className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t text-xs font-semibold transition-colors"
+      style={{
+        backgroundColor: 'var(--wm-surface)',
+        borderColor: 'var(--wm-border)',
+        color: 'var(--wm-muted)'
+      }}
+    >
       <div className="flex items-center gap-3">
         <span>
-          Showing <span className="font-bold text-slate-900 dark:text-white">{startItem}</span> to{' '}
-          <span className="font-bold text-slate-900 dark:text-white">{endItem}</span> of{' '}
-          <span className="font-bold text-slate-900 dark:text-white">{totalItems}</span> entries
+          Showing <span className="font-bold" style={{ color: 'var(--wm-text)' }}>{startItem}</span> to{' '}
+          <span className="font-bold" style={{ color: 'var(--wm-text)' }}>{endItem}</span> of{' '}
+          <span className="font-bold" style={{ color: 'var(--wm-text)' }}>{totalItems}</span> entries
         </span>
 
         <div className="flex items-center gap-1.5 ml-2">
-          <span className="text-[11px] text-slate-400 font-bold">Per page:</span>
+          <span className="text-[11px] font-bold" style={{ color: 'var(--wm-muted)' }}>Per page:</span>
           <select
             value={itemsPerPage}
             onChange={(e) => {
               const val = e.target.value === 'all' ? 'all' : Number(e.target.value);
               if (onItemsPerPageChange) onItemsPerPageChange(val);
             }}
-            className="px-2 py-1 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
+            className="px-2 py-1 border rounded-lg text-xs font-bold focus:outline-none cursor-pointer"
+            style={{
+              backgroundColor: 'var(--wm-soft)',
+              borderColor: 'var(--wm-border)',
+              color: 'var(--wm-text)'
+            }}
           >
-            <option value={10}>10</option>
-            <option value={25}>25</option>
-            <option value={50}>50</option>
-            <option value="all">All</option>
+            <option value={10} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">10</option>
+            <option value={25} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">25</option>
+            <option value={50} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">50</option>
+            <option value="all" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">All</option>
           </select>
         </div>
       </div>
@@ -67,7 +79,8 @@ export default function Pagination({
             type="button"
             onClick={() => onPageChange(currentPage - 1)}
             disabled={currentPage === 1}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all flex items-center gap-1"
+            className="p-1.5 rounded-lg border hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all flex items-center gap-1"
+            style={{ borderColor: 'var(--wm-border)', color: 'var(--wm-text)' }}
           >
             <ChevronLeft size={15} />
             <span className="hidden sm:inline text-[11px]">Prev</span>
@@ -81,7 +94,7 @@ export default function Pagination({
                 onClick={() => onPageChange(pg)}
                 className={`w-7 h-7 rounded-lg font-bold text-xs transition-all cursor-pointer ${
                   currentPage === pg
-                    ? 'bg-blue-600 text-white shadow-sm'
+                    ? 'wm-gradient-btn text-white shadow-sm'
                     : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400'
                 }`}
               >
@@ -94,7 +107,8 @@ export default function Pagination({
             type="button"
             onClick={() => onPageChange(currentPage + 1)}
             disabled={currentPage === totalPages}
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all flex items-center gap-1"
+            className="p-1.5 rounded-lg border hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-all flex items-center gap-1"
+            style={{ borderColor: 'var(--wm-border)', color: 'var(--wm-text)' }}
           >
             <span className="hidden sm:inline text-[11px]">Next</span>
             <ChevronRight size={15} />
