@@ -2,9 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { X, IndianRupee, CreditCard, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
 import { cleanWholesaleDescription } from '../utils/helpers';
 
-export default function WholesalePaymentModal({ isOpen, onClose, onRecordPayment, purchase }) {
+export default function WholesalePaymentModal({ isOpen, onClose, onRecordPayment, purchase, bankAccounts = [] }) {
+  const defaultBank = (bankAccounts || []).find(a => a.isDefault) || (bankAccounts || [])[0] || null;
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
+  const [bankAccountId, setBankAccountId] = useState(defaultBank?._id || '');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -13,10 +15,11 @@ export default function WholesalePaymentModal({ isOpen, onClose, onRecordPayment
     if (purchase) {
       setPaymentAmount(purchase.pendingAmount ? purchase.pendingAmount.toString() : '');
       setPaymentMode('Cash');
+      setBankAccountId(purchase.bankAccountId || defaultBank?._id || '');
       setNotes('');
       setError('');
     }
-  }, [purchase, isOpen]);
+  }, [purchase, isOpen, bankAccounts]);
 
   if (!isOpen || !purchase) return null;
 
@@ -48,9 +51,16 @@ export default function WholesalePaymentModal({ isOpen, onClose, onRecordPayment
 
     setIsSubmitting(true);
     try {
+      const isBankMode = !String(paymentMode || 'Cash').toLowerCase().includes('cash');
+      const chosenBank = (bankAccounts || []).find(a => String(a._id) === String(bankAccountId));
       await onRecordPayment(purchase._id, {
         paymentAmount: val,
         paymentMode,
+        ...(isBankMode && chosenBank ? {
+          bankAccountId: chosenBank._id,
+          bankName: chosenBank.bankName,
+          accountNumber: chosenBank.accountNumber
+        } : {}),
         notes: notes.trim()
       });
     } catch (err) {
@@ -181,6 +191,26 @@ export default function WholesalePaymentModal({ isOpen, onClose, onRecordPayment
                 </button>
               ))}
             </div>
+            {!String(paymentMode || 'Cash').toLowerCase().includes('cash') && (
+              <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 space-y-1.5 mt-2">
+                <div className="text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                  Auto-deducts from Bank Balance ({paymentMode})
+                </div>
+                {bankAccounts && bankAccounts.length > 0 && (
+                  <select
+                    value={bankAccountId}
+                    onChange={(e) => setBankAccountId(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-sky-500/30 text-slate-900 dark:text-slate-100"
+                  >
+                    {bankAccounts.map(acc => (
+                      <option key={acc._id} value={acc._id}>
+                        {acc.bankName} ({acc.accountNumber}) — ₹{Number(acc.currentBalance || 0).toLocaleString('en-IN')}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Payment Note / Reference */}

@@ -7,14 +7,16 @@ export default function DividendCalculatorModal({
   onClose, 
   transactions = [], 
   partnerTransactions = [],
+  partners: masterPartners = [],
   onPostShareDistribution,
   isEmbedded = false 
 }) {
   const defaultPartners = ['Milan Javiya', 'Krushang Prajapati', 'Umang Prajapati', 'Moksh Shah'];
+  const seedPartners = (masterPartners && masterPartners.length > 0) ? masterPartners : defaultPartners;
 
   const [partnersList, setPartnersList] = useState(() => {
     const list = Array.from(new Set([
-      ...defaultPartners,
+      ...seedPartners,
       ...partnerTransactions.map(t => t.partnerName).filter(Boolean)
     ]));
     return list.length > 0 ? list : defaultPartners;
@@ -57,19 +59,17 @@ export default function DividendCalculatorModal({
   const [isPosting, setIsPosting] = useState(false);
   const [postedSuccess, setPostedSuccess] = useState(false);
 
-  // Sync partners if partnerTransactions change
+  // Sync partners if masterPartners or partnerTransactions change
   useEffect(() => {
-    if (partnerTransactions.length > 0) {
-      const distinct = Array.from(new Set([
-        ...defaultPartners,
-        ...partnerTransactions.map(t => t.partnerName).filter(Boolean)
-      ]));
-      setPartnersList(prev => {
-        const combined = Array.from(new Set([...prev, ...distinct]));
-        return combined;
-      });
+    const base = (masterPartners && masterPartners.length > 0) ? masterPartners : defaultPartners;
+    const distinct = Array.from(new Set([
+      ...base,
+      ...partnerTransactions.map(t => t.partnerName).filter(Boolean)
+    ]));
+    if (distinct.length > 0) {
+      setPartnersList(prev => Array.from(new Set([...prev, ...distinct])));
     }
-  }, [partnerTransactions]);
+  }, [partnerTransactions, masterPartners]);
 
   // Calculate default net profit from operating ledger (excluding internal bank<->cash transfers)
   useEffect(() => {

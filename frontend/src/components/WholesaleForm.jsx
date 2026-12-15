@@ -16,9 +16,19 @@ import {
 } from 'lucide-react';
 import { getTodayLocalDate, toLocalDateString, cleanWholesaleDescription } from '../utils/helpers';
 
-export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = null }) {
+export default function WholesaleForm({
+  isOpen,
+  onClose,
+  onSubmit,
+  purchase = null,
+  suppliers = ['Dev', 'Sneh'],
+  bankAccounts = []
+}) {
+  const supplierList = Array.from(new Set(['Dev', 'Sneh', ...(suppliers || [])])).filter(Boolean);
+  const defaultBank = (bankAccounts || []).find(a => a.isDefault) || (bankAccounts || [])[0] || null;
+
   const [formData, setFormData] = useState({
-    sellerName: 'Dev',
+    sellerName: supplierList[0] || 'Dev',
     customSellerName: '',
     description: '',
     quantity: '',
@@ -28,6 +38,7 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
     paymentStatus: 'Pending', // 'Done' | 'Pending' | 'Partial'
     paidAmount: '',
     paymentMode: 'Cash',
+    bankAccountId: defaultBank?._id || '',
     billNumber: '',
     notes: ''
   });
@@ -40,10 +51,12 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
     if (purchase) {
       const formattedDate = toLocalDateString(purchase.date);
 
-      const isDev = purchase.sellerName === 'Dev' || purchase.sellerName === 'dev';
-      const isSneh = purchase.sellerName === 'Sneh' || purchase.sellerName === 'sneh';
-      const initialSeller = isDev ? 'Dev' : (isSneh ? 'Sneh' : 'Other');
-      const customSeller = isDev || isSneh ? '' : (purchase.customSellerName || (purchase.sellerName && purchase.sellerName.toLowerCase() !== 'other' ? purchase.sellerName : ''));
+      const rawDisplaySeller = (purchase.sellerName === 'Other' && purchase.customSellerName)
+        ? purchase.customSellerName.trim()
+        : (purchase.customSellerName || purchase.sellerName || '').trim();
+      const matchedSupplier = supplierList.find(s => s.toLowerCase() === rawDisplaySeller.toLowerCase());
+      const initialSeller = matchedSupplier || 'Other';
+      const customSeller = matchedSupplier ? '' : rawDisplaySeller;
 
       const qty = purchase.quantity !== undefined ? purchase.quantity : '';
       const price = purchase.unitPrice !== undefined ? purchase.unitPrice : '';
@@ -67,13 +80,14 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
         paymentStatus: status,
         paidAmount: paid.toString(),
         paymentMode: purchase.paymentMode || 'Cash',
+        bankAccountId: purchase.bankAccountId || defaultBank?._id || '',
         billNumber: purchase.billNumber || '',
         notes: purchase.notes || ''
       });
       setErrors({});
     } else {
       setFormData({
-        sellerName: 'Dev',
+        sellerName: supplierList[0] || 'Dev',
         customSellerName: '',
         description: '',
         quantity: '',
@@ -83,12 +97,13 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
         paymentStatus: 'Pending',
         paidAmount: '0',
         paymentMode: 'Cash',
+        bankAccountId: defaultBank?._id || '',
         billNumber: '',
         notes: ''
       });
       setErrors({});
     }
-  }, [purchase, isOpen]);
+  }, [purchase, isOpen, bankAccounts, suppliers]);
 
   // Recalculate Total and Paid/Pending automatically whenever quantity, unitPrice, or paymentStatus changes
   const qtyNum = parseFloat(formData.quantity) || 0;
@@ -218,13 +233,17 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
 
     setIsSubmitting(true);
     try {
-      const isDev = formData.sellerName === 'Dev' || formData.sellerName === 'dev';
-      const isSneh = formData.sellerName === 'Sneh' || formData.sellerName === 'sneh';
+      const isDev = formData.sellerName.toLowerCase() === 'dev';
+      const isSneh = formData.sellerName.toLowerCase() === 'sneh';
       const finalSeller = isDev ? 'Dev' : (isSneh ? 'Sneh' : 'Other');
-      const customSeller = (!isDev && !isSneh) ? formData.customSellerName.trim() : '';
+      const customSeller = isDev || isSneh
+        ? ''
+        : (formData.sellerName === 'Other' ? formData.customSellerName.trim() : formData.sellerName.trim());
 
       const paidVal = parseFloat(formData.paidAmount) || 0;
       const pendingVal = Math.max(0, Math.round((calculatedTotal - paidVal) * 100) / 100);
+      const isBankMode = !String(formData.paymentMode || 'Cash').toLowerCase().includes('cash');
+      const chosenBank = (bankAccounts || []).find(a => String(a._id) === String(formData.bankAccountId));
 
       const payload = {
         sellerName: finalSeller,
@@ -238,6 +257,11 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
         paidAmount: paidVal,
         pendingAmount: pendingVal,
         paymentMode: formData.paymentMode,
+        ...(isBankMode && chosenBank ? {
+          bankAccountId: chosenBank._id,
+          bankName: chosenBank.bankName,
+          accountNumber: chosenBank.accountNumber
+        } : {}),
         billNumber: formData.billNumber.trim(),
         notes: formData.notes.trim()
       };
@@ -294,8 +318,7 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {[
-                { id: 'Dev', label: 'Dev', tag: 'Primary Wholesaler' },
-                { id: 'Sneh', label: 'Sneh', tag: 'Primary Wholesaler' },
+                ...supplierList.map(name => ({ id: name, label: name, tag: 'Saved Supplier' })),
                 { id: 'Other', label: '+ Other', tag: 'Custom Seller' }
               ].map(seller => (
                 <button
@@ -576,7 +599,7 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
 
             {/* Payment Method / Mode */}
             {parsedPaid > 0 && (
-              <div className="space-y-1 pt-1 animate-slide-down">
+              <div className="space-y-2 pt-1 animate-slide-down">
                 <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300">
                   Payment Mode / Outflow Channel
                 </label>
@@ -596,6 +619,26 @@ export default function WholesaleForm({ isOpen, onClose, onSubmit, purchase = nu
                     </button>
                   ))}
                 </div>
+                {!String(formData.paymentMode || 'Cash').toLowerCase().includes('cash') && (
+                  <div className="p-2.5 rounded-xl bg-sky-500/10 border border-sky-500/20 space-y-1.5">
+                    <div className="text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                      Auto-syncs withdrawal to Bank Ledger ({formData.paymentMode})
+                    </div>
+                    {bankAccounts && bankAccounts.length > 0 && (
+                      <select
+                        value={formData.bankAccountId}
+                        onChange={(e) => handleFieldChange('bankAccountId', e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-sky-500/30 text-slate-900 dark:text-slate-100"
+                      >
+                        {bankAccounts.map(acc => (
+                          <option key={acc._id} value={acc._id}>
+                            Deduct from: {acc.bankName} ({acc.accountNumber}) — ₹{Number(acc.currentBalance || 0).toLocaleString('en-IN')}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

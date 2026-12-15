@@ -1,6 +1,7 @@
 import express from 'express';
 import Transaction from '../models/Transaction.js';
 import BankTransaction from '../models/BankTransaction.js';
+import BankAccount from '../models/BankAccount.js';
 import PartnerFlow from '../models/PartnerFlow.js';
 import WholesalePurchase from '../models/WholesalePurchase.js';
 import {
@@ -46,7 +47,8 @@ function computeStatementMetrics(
   cumulativeTrans,
   cumulativeBank,
   cumulativePartner,
-  cumulativeWholesale
+  cumulativeWholesale,
+  bankOpeningBalance = 0
 ) {
   // 1. Profit & Loss Metrics (Calculated for the specified fiscal period; excludes internal transfers)
   const revenue = round2(
@@ -95,7 +97,7 @@ function computeStatementMetrics(
   const bankWithdrawals = cumulativeBank
     .filter(t => (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') && t.status === 'Completed')
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
-  const bankNet = round2(bankDeposits - bankWithdrawals);
+  const bankNet = round2(bankOpeningBalance + bankDeposits - bankWithdrawals);
 
   // Total Liquid Assets as of date
   const totalAssets = round2(inHandCashNet + bankNet);
@@ -190,12 +192,17 @@ router.get('/financial-statements', async (req, res, next) => {
   try {
     const { startDate, endDate, compareStartDate, compareEndDate } = req.query;
 
-    const [allTransactions, allBankTransactions, allPartnerFlows, allWholesalePurchases] = await Promise.all([
+    const [allTransactions, allBankTransactions, allPartnerFlows, allWholesalePurchases, allBankAccounts] = await Promise.all([
       Transaction.find({}).lean(),
       BankTransaction.find({}).lean(),
       PartnerFlow.find({}).lean(),
-      WholesalePurchase.find({}).lean()
+      WholesalePurchase.find({}).lean(),
+      BankAccount.find({}).lean()
     ]);
+
+    const totalBankOpening = round2(
+      (allBankAccounts || []).reduce((sum, acc) => sum + Number(acc.openingBalance || 0), 0)
+    );
 
     const period1Trans = filterByDate(allTransactions, startDate, endDate);
     const period1Partner = filterByDate(allPartnerFlows, startDate, endDate);
@@ -212,7 +219,8 @@ router.get('/financial-statements', async (req, res, next) => {
       cum1Trans,
       cum1Bank,
       cum1Partner,
-      cum1Wholesale
+      cum1Wholesale,
+      totalBankOpening
     );
 
     let comparisonMetrics = null;
@@ -234,7 +242,8 @@ router.get('/financial-statements', async (req, res, next) => {
         cum2Trans,
         cum2Bank,
         cum2Partner,
-        cum2Wholesale
+        cum2Wholesale,
+        totalBankOpening
       );
 
       const calcVar = (val1, val2) => {
@@ -281,14 +290,124 @@ router.get('/financial-statements', async (req, res, next) => {
   }
 });
 
+// GET /api/reports/trends - 6-Month Cashflow & P&L Monthly Trend Series
+router.get('/trends', async (req, res, next) => {
+  try {
+    const monthsCount = Math.min(24, Math.max(3, parseInt(req.query.months, 10) || 6));
+
+    const [transactions, bankTransactions, partnerFlows] = await Promise.all([
+      Transaction.find({}).lean(),
+      BankTransaction.find({ status: 'Completed' }).lean(),
+      PartnerFlow.find({}).lean()
+    ]);
+
+    // Build month buckets in IST (+05:30) ending with current month
+    const nowIst = new Date(Date.now() + 330 * 60000);
+    const curYear = nowIst.getUTCFullYear();
+    const curMonth = nowIst.getUTCMonth(); // 0..11
+
+    const buckets = [];
+    const bucketMap = new Map();
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    for (let i = monthsCount - 1; i >= 0; i--) {
+      const d = new Date(Date.UTC(curYear, curMonth - i, 1));
+      const y = d.getUTCFullYear();
+      const m = d.getUTCMonth();
+      const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+      const bucket = {
+        key,
+        label: `${monthNames[m]} ${String(y).slice(-2)}`,
+        fullLabel: `${monthNames[m]} ${y}`,
+        revenue: 0,
+        purchases: 0,
+        operatingExpenses: 0,
+        totalExpenses: 0,
+        netProfit: 0,
+        bankInflow: 0,
+        bankOutflow: 0,
+        partnerNet: 0,
+        netCashflow: 0
+      };
+      buckets.push(bucket);
+      bucketMap.set(key, bucket);
+    }
+
+    const toIstMonthKey = (dateVal) => {
+      if (!dateVal) return '';
+      const str = String(dateVal).trim();
+      const isoMatch = str.match(/^(\d{4}-\d{2})/);
+      if (isoMatch && (str.length === 10 || str.includes('T00:00:00') || str.includes('T12:00:00'))) {
+        return isoMatch[1];
+      }
+      const dt = new Date(dateVal);
+      if (isNaN(dt.getTime())) return '';
+      const ist = new Date(dt.getTime() + 330 * 60000);
+      return `${ist.getUTCFullYear()}-${String(ist.getUTCMonth() + 1).padStart(2, '0')}`;
+    };
+
+    for (const tx of transactions) {
+      const key = toIstMonthKey(tx.date || tx.createdAt);
+      const b = bucketMap.get(key);
+      if (!b || isInternalTransferCategory(tx.category)) continue;
+      const amt = Number(tx.amount || 0);
+      if (tx.type === 'Credit') {
+        b.revenue = round2(b.revenue + amt);
+      } else if (tx.type === 'Debit') {
+        if (isPurchaseCategory(tx.category)) {
+          b.purchases = round2(b.purchases + amt);
+        } else {
+          b.operatingExpenses = round2(b.operatingExpenses + amt);
+        }
+      }
+    }
+
+    for (const bt of bankTransactions) {
+      if (bt.isTransfer) continue;
+      const key = toIstMonthKey(bt.date || bt.createdAt);
+      const b = bucketMap.get(key);
+      if (!b) continue;
+      const amt = Number(bt.amount || 0);
+      if (bt.type === 'Deposit') {
+        b.bankInflow = round2(b.bankInflow + amt);
+      } else {
+        b.bankOutflow = round2(b.bankOutflow + amt);
+      }
+    }
+
+    for (const pf of partnerFlows) {
+      const key = toIstMonthKey(pf.date || pf.createdAt);
+      const b = bucketMap.get(key);
+      if (!b) continue;
+      const amt = Number(pf.amount || 0);
+      if (pf.type === 'Capital Contribution') {
+        b.partnerNet = round2(b.partnerNet + amt);
+      } else {
+        b.partnerNet = round2(b.partnerNet - amt);
+      }
+    }
+
+    for (const b of buckets) {
+      b.totalExpenses = round2(b.purchases + b.operatingExpenses);
+      b.netProfit = round2(b.revenue - b.totalExpenses);
+      b.netCashflow = round2(b.netProfit + b.partnerNet);
+    }
+
+    res.json({ months: monthsCount, series: buckets });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // GET /api/reports/reconciliation - Cross-ledger anomaly, sync integrity, and payables aging audit
 router.get('/reconciliation', async (req, res, next) => {
   try {
-    const [transactions, bankTransactions, partnerFlows, wholesalePurchases] = await Promise.all([
+    const [transactions, bankTransactions, partnerFlows, wholesalePurchases, bankAccounts] = await Promise.all([
       Transaction.find({}).lean(),
       BankTransaction.find({}).lean(),
       PartnerFlow.find({}).lean(),
-      WholesalePurchase.find({}).lean()
+      WholesalePurchase.find({}).lean(),
+      BankAccount.find({}).lean()
     ]);
 
     const txById = new Map(transactions.map(t => [String(t._id), t]));
@@ -308,8 +427,12 @@ router.get('/reconciliation', async (req, res, next) => {
       });
     }
 
-    // 2. Check Bank account negative balances & pending items
+    // 2. Check Bank account negative balances & pending items (including Saved Bank Account opening balances)
     const bankAccountMap = new Map();
+    for (const acc of bankAccounts) {
+      const key = `${acc.bankName} (${acc.accountNumber})`;
+      bankAccountMap.set(key, Number(acc.openingBalance || 0));
+    }
     let pendingBankCount = 0;
     let pendingBankAmount = 0;
     for (const b of bankTransactions) {

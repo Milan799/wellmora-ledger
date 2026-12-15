@@ -10,6 +10,8 @@ import BankTransaction from './models/BankTransaction.js';
 import PartnerFlow from './models/PartnerFlow.js';
 import Order from './models/Order.js';
 import WholesalePurchase from './models/WholesalePurchase.js';
+import BankAccount from './models/BankAccount.js';
+import Settings from './models/Settings.js';
 import User from './models/User.js';
 
 dotenv.config();
@@ -39,13 +41,15 @@ export async function createBackup() {
 
     console.log('📦 Starting database backup operation...');
     
-    const [transactions, bankTransactions, partnerFlows, rawOrders, users, wholesalePurchases] = await Promise.all([
+    const [transactions, bankTransactions, partnerFlows, rawOrders, users, wholesalePurchases, bankAccounts, settingsDocs] = await Promise.all([
       Transaction.find({}).lean(),
       BankTransaction.find({}).lean(),
       PartnerFlow.find({}).lean(),
       Order.find({}).lean(),
       User.find({}).select('-password').lean(),
-      WholesalePurchase.find({}).lean()
+      WholesalePurchase.find({}).lean(),
+      BankAccount.find({}).lean(),
+      Settings.find({}).lean()
     ]);
 
     // Strip heavy base64 label images from backup to keep file size compact and manageable
@@ -67,7 +71,9 @@ export async function createBackup() {
         partnerFlows: partnerFlows.length,
         orders: cleanOrders.length,
         users: users.length,
-        wholesalePurchases: (wholesalePurchases || []).length
+        wholesalePurchases: (wholesalePurchases || []).length,
+        bankAccounts: (bankAccounts || []).length,
+        settings: (settingsDocs || []).length
       },
       data: {
         transactions,
@@ -75,7 +81,9 @@ export async function createBackup() {
         partnerFlows,
         orders: cleanOrders,
         users,
-        wholesalePurchases: wholesalePurchases || []
+        wholesalePurchases: wholesalePurchases || [],
+        bankAccounts: bankAccounts || [],
+        settings: settingsDocs || []
       }
     };
 
@@ -153,7 +161,7 @@ export async function restoreFromData(backupPayload) {
       throw new Error('Invalid backup data structure. Must be a valid Wellmora Ledger Backup.');
     }
 
-    const { transactions, bankTransactions, partnerFlows, orders, wholesalePurchases } = backupPayload.data;
+    const { transactions, bankTransactions, partnerFlows, orders, wholesalePurchases, bankAccounts, settings } = backupPayload.data;
 
     // Validate array types BEFORE deleting any existing records
     const collectionsToValidate = [
@@ -161,7 +169,9 @@ export async function restoreFromData(backupPayload) {
       ['bankTransactions', bankTransactions],
       ['partnerFlows', partnerFlows],
       ['orders', orders],
-      ['wholesalePurchases', wholesalePurchases]
+      ['wholesalePurchases', wholesalePurchases],
+      ['bankAccounts', bankAccounts],
+      ['settings', settings]
     ];
     for (const [name, arr] of collectionsToValidate) {
       if (arr !== undefined && !Array.isArray(arr)) {
@@ -185,6 +195,8 @@ export async function restoreFromData(backupPayload) {
         BankTransaction.deleteMany({}),
         PartnerFlow.deleteMany({}),
         WholesalePurchase.deleteMany({}),
+        ...(Array.isArray(bankAccounts) ? [BankAccount.deleteMany({})] : []),
+        ...(Array.isArray(settings) ? [Settings.deleteMany({})] : []),
         ...(Array.isArray(orders) ? [Order.deleteMany({})] : [])
       ]);
 
@@ -193,6 +205,8 @@ export async function restoreFromData(backupPayload) {
         bankTransactions && bankTransactions.length ? BankTransaction.insertMany(bankTransactions) : Promise.resolve(),
         partnerFlows && partnerFlows.length ? PartnerFlow.insertMany(partnerFlows) : Promise.resolve(),
         wholesalePurchases && wholesalePurchases.length ? WholesalePurchase.insertMany(wholesalePurchases) : Promise.resolve(),
+        bankAccounts && bankAccounts.length ? BankAccount.insertMany(bankAccounts) : Promise.resolve(),
+        settings && settings.length ? Settings.insertMany(settings) : Promise.resolve(),
         orders && orders.length ? Order.insertMany(orders) : Promise.resolve()
       ]);
     } catch (insertErr) {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { AlertCircle, RefreshCw, ShieldCheck, Palette, LogOut } from 'lucide-react';
+import { AlertCircle, RefreshCw, ShieldCheck, Palette, LogOut, Database } from 'lucide-react';
 
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
@@ -26,6 +26,9 @@ import ExportDropdown from './components/ExportDropdown';
 import AuthModal from './components/AuthModal';
 import ChangePasswordModal from './components/ChangePasswordModal';
 import ThemeSelectorSheet from './components/ThemeSelectorSheet';
+import BankAccountModal from './components/BankAccountModal';
+import BankTransferModal from './components/BankTransferModal';
+import SettingsBackupsPage from './components/SettingsBackupsPage';
 import {
   DEFAULT_COLOR_THEME,
   getThemeConfig,
@@ -153,12 +156,15 @@ export default function App() {
     localStorage.removeItem('authUser');
     localStorage.removeItem('cached_transactions');
     localStorage.removeItem('cached_bankTransactions');
+    localStorage.removeItem('cached_bankAccounts');
     localStorage.removeItem('cached_partnerTransactions');
     localStorage.removeItem('cached_wholesalePurchases');
+    localStorage.removeItem('cached_masters');
     setAuthUser(null);
     setAuthToken('');
     setTransactions([]);
     setBankTransactions([]);
+    setBankAccounts([]);
     setPartnerTransactions([]);
     setWholesalePurchases([]);
     setIsAuthModalOpen(true);
@@ -328,17 +334,123 @@ export default function App() {
   const [deletingTransaction, setDeletingTransaction] = useState(null);
   const [deletingType, setDeletingType] = useState('ledger'); // 'ledger' | 'bank' | 'partner' | 'wholesale'
 
+  // 2b. Saved Bank Accounts Master & Dynamic Masters State
+  const [bankAccounts, setBankAccounts] = useState(() => {
+    if (!localStorage.getItem('authUser')) return [];
+    try {
+      const cached = localStorage.getItem('cached_bankAccounts');
+      return cached ? JSON.parse(cached) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [isBankAccountModalOpen, setIsBankAccountModalOpen] = useState(false);
+  const [editingBankAccount, setEditingBankAccount] = useState(null);
+  const [isBankTransferOpen, setIsBankTransferOpen] = useState(false);
+
+  const [masters, setMasters] = useState(() => {
+    const defaults = {
+      suppliers: ['Dev', 'Sneh'],
+      partners: ['Milan Javiya', 'Krushang Prajapati', 'Umang Prajapati', 'Moksh Shah'],
+      categories: ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'ATM Cash Withdrawal', 'Others']
+    };
+    try {
+      const cached = localStorage.getItem('cached_masters');
+      return cached ? { ...defaults, ...JSON.parse(cached) } : defaults;
+    } catch {
+      return defaults;
+    }
+  });
+
   // Notifications
   const [notification, setNotification] = useState(null);
   const [ledgerSubTab, setLedgerSubTab] = useState('all'); // 'all' | 'cash'
+
+  const fetchBankAccounts = async () => {
+    try {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/bank-accounts`);
+      if (response.ok) {
+        const data = await safeJsonFetch(response);
+        if (Array.isArray(data)) {
+          setBankAccounts(data);
+          safeSetLocalStorage('cached_bankAccounts', data);
+        }
+      }
+    } catch (err) {
+      console.warn('fetchBankAccounts error:', err.message);
+    }
+  };
+
+  const fetchMasters = async () => {
+    try {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/masters`);
+      if (response.ok) {
+        const data = await safeJsonFetch(response);
+        if (data && (data.suppliers || data.partners || data.categories)) {
+          const next = {
+            suppliers: data.suppliers || ['Dev', 'Sneh'],
+            partners: data.partners || ['Milan Javiya', 'Krushang Prajapati', 'Umang Prajapati', 'Moksh Shah'],
+            categories: data.categories || ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'ATM Cash Withdrawal', 'Others']
+          };
+          setMasters(next);
+          safeSetLocalStorage('cached_masters', next);
+        }
+      }
+    } catch (err) {
+      console.warn('fetchMasters error:', err.message);
+    }
+  };
+
+  const handleSaveBankAccount = async (payload) => {
+    const isEdit = Boolean(editingBankAccount?._id);
+    const url = isEdit
+      ? `${API_BASE_URL}/bank-accounts/${editingBankAccount._id}`
+      : `${API_BASE_URL}/bank-accounts`;
+    const response = await fetchWithTimeout(url, {
+      method: isEdit ? 'PUT' : 'POST',
+      body: JSON.stringify(payload)
+    });
+    const data = await safeJsonFetch(response);
+    if (!response.ok) {
+      throw new Error(data?.message || 'Failed to save bank account');
+    }
+    await fetchBankAccounts();
+    triggerNotification(isEdit ? 'Bank account updated.' : 'New bank account saved.', 'success', 'Bank Account Saved');
+  };
+
+  const handleDeleteBankAccount = async (acc) => {
+    if (!window.confirm(`Remove saved bank account "${acc.bankName} (${acc.accountNumber})"? Existing bank transactions will remain in history.`)) return;
+    try {
+      const response = await fetchWithTimeout(`${API_BASE_URL}/bank-accounts/${acc._id}`, { method: 'DELETE' });
+      const data = await safeJsonFetch(response);
+      if (!response.ok) throw new Error(data?.message || 'Failed to delete bank account');
+      await fetchBankAccounts();
+      triggerNotification('Saved bank account removed.', 'info');
+    } catch (err) {
+      triggerNotification(err.message || 'Could not remove bank account', 'error');
+    }
+  };
+
+  const handleBankTransfer = async (payload) => {
+    const response = await fetchWithTimeout(`${API_BASE_URL}/bank-accounts/transfer`, {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const data = await safeJsonFetch(response);
+    if (!response.ok) throw new Error(data?.message || 'Bank transfer failed');
+    await Promise.all([fetchBankTransactions(), fetchBankAccounts()]);
+    triggerNotification(data?.message || 'Bank-to-Bank transfer completed.', 'success', 'Transfer Complete');
+  };
 
   const refreshAllData = async (isSilent = false) => {
     try {
       await Promise.allSettled([
         fetchTransactions(),
         fetchBankTransactions(),
+        fetchBankAccounts(),
         fetchPartnerTransactions(),
-        fetchWholesalePurchases()
+        fetchWholesalePurchases(),
+        fetchMasters()
       ]);
     } catch (err) {
       console.error("Auto-sync refresh error:", err);
@@ -348,8 +460,10 @@ export default function App() {
   const forceHardRefresh = async () => {
     localStorage.removeItem('cached_transactions');
     localStorage.removeItem('cached_bankTransactions');
+    localStorage.removeItem('cached_bankAccounts');
     localStorage.removeItem('cached_partnerTransactions');
     localStorage.removeItem('cached_wholesalePurchases');
+    localStorage.removeItem('cached_masters');
     localStorage.removeItem('cached_orders');
 
     if ('caches' in window) {
@@ -927,6 +1041,7 @@ export default function App() {
           if (editingBankTransaction.linkedCashTransactionId) {
             fetchTransactions();
           }
+          fetchBankAccounts();
           triggerNotification('Bank entry updated.', 'success', 'Bank Updated');
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
@@ -965,6 +1080,7 @@ export default function App() {
             safeSetLocalStorage('cached_bankTransactions', newL);
             return newL;
           });
+          fetchBankAccounts();
           if (shouldSyncCash) {
             triggerNotification(`Bank entry saved and ₹${Number(formData.amount || 0).toLocaleString('en-IN')} synced to Cash Ledger.`, 'success', 'Bank & Cash Synced');
           } else {
@@ -1316,6 +1432,9 @@ export default function App() {
           });
 
           triggerNotification('Wholesale purchase details updated.', 'success', 'Wholesale Updated');
+          fetchBankTransactions();
+          fetchBankAccounts();
+          fetchMasters();
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             const updatedLocally = { ...editingWholesalePurchase, ...formattedWholesaleData, updatedAt: new Date().toISOString() };
@@ -1433,6 +1552,9 @@ export default function App() {
           });
 
           triggerNotification('New wholesale purchase recorded.', 'success', 'Wholesale Saved');
+          fetchBankTransactions();
+          fetchBankAccounts();
+          fetchMasters();
         } catch (err) {
           if (!navigator.onLine || err.name === 'AbortError' || (err.message && err.message.includes('Failed to fetch'))) {
             const tempId = `local_wp_${Date.now()}`;
@@ -1570,6 +1692,8 @@ export default function App() {
 
       triggerNotification(`Payment of ₹${Number(payData.paymentAmount || 0).toLocaleString('en-IN')} recorded.`, 'success', 'Payment Recorded');
       setPayingWholesalePurchase(null);
+      fetchBankTransactions();
+      fetchBankAccounts();
     } catch (err) {
       console.error('Record payment error:', err);
       triggerNotification(err.message || 'Error recording payment', 'error');
@@ -1592,7 +1716,7 @@ export default function App() {
       if (!response.ok) {
         throw new Error(data?.message || `Failed to settle balance for ${sellerName}`);
       }
-      await Promise.all([fetchWholesalePurchases(), fetchTransactions()]);
+      await Promise.all([fetchWholesalePurchases(), fetchTransactions(), fetchBankTransactions(), fetchBankAccounts()]);
       triggerNotification(data?.message || `Pending balance settled for ${sellerName}.`, 'success', 'Balance Settled');
     } catch (err) {
       console.error('Settle seller error:', err);
@@ -1666,10 +1790,11 @@ export default function App() {
         });
       } else if (deletingType === 'bank') {
         setBankTransactions(prev => {
-          const newL = prev.filter(t => t._id !== deletingTransaction._id);
+          const newL = prev.filter(t => t._id !== deletingTransaction._id && !(deletingTransaction.transferGroupId && t.transferGroupId === deletingTransaction.transferGroupId));
           safeSetLocalStorage('cached_bankTransactions', newL);
           return newL;
         });
+        fetchBankAccounts();
         if (deletingTransaction.linkedCashTransactionId) {
           setTransactions(prev => {
             const newL = prev.filter(t => t._id !== deletingTransaction.linkedCashTransactionId);
@@ -1688,6 +1813,8 @@ export default function App() {
           safeSetLocalStorage('cached_transactions', newL);
           return newL;
         });
+        fetchBankTransactions();
+        fetchBankAccounts();
       } else {
         setPartnerTransactions(prev => {
           const newL = prev.filter(t => t._id !== deletingTransaction._id);
@@ -1842,6 +1969,20 @@ export default function App() {
 
           <button
             type="button"
+            onClick={() => setActivePage('settings')}
+            className="p-2 rounded-xl cursor-pointer transition-colors active:scale-95"
+            style={{
+              color: activePage === 'settings' ? 'var(--wm-accent)' : 'var(--wm-text)',
+              backgroundColor: 'var(--wm-soft)'
+            }}
+            title="Backups & Business Masters"
+            aria-label="Backups and Masters"
+          >
+            <Database size={16} />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsThemeSheetOpen(true)}
             className="px-2.5 py-1.5 rounded-xl cursor-pointer transition-all active:scale-95 flex items-center gap-1.5 border text-[11px] font-bold shadow-sm"
             style={{ backgroundColor: 'var(--wm-soft)', borderColor: 'var(--wm-accent)', color: 'var(--wm-text)' }}
@@ -1940,6 +2081,7 @@ export default function App() {
               <div className="animate-slide-up">
                 <WholesaleLedger
                   purchases={wholesalePurchases}
+                  suppliers={masters.suppliers}
                   loading={loadingWholesale}
                   error={errorWholesale}
                   onRefresh={fetchWholesalePurchases}
@@ -2039,6 +2181,7 @@ export default function App() {
                   setStartDate={setLedgerStartDate}
                   endDate={ledgerEndDate}
                   setEndDate={setLedgerEndDate}
+                  categories={masters.categories}
                 />
 
                 {/* Table */}
@@ -2062,11 +2205,16 @@ export default function App() {
               <div className="animate-slide-up">
                 <BankLedger
                   transactions={bankTransactions}
+                  bankAccounts={bankAccounts}
                   loading={loadingBank}
-                  onRefresh={fetchBankTransactions}
+                  onRefresh={() => { fetchBankTransactions(); fetchBankAccounts(); }}
                   onAddClick={() => { setEditingBankTransaction(null); setIsBankFormOpen(true); }}
                   onEdit={(t) => { setEditingBankTransaction(t); setIsBankFormOpen(true); }}
                   onDelete={(t) => handleDeleteTrigger(t, 'bank')}
+                  onAddAccountClick={() => { setEditingBankAccount(null); setIsBankAccountModalOpen(true); }}
+                  onEditAccountClick={(acc) => { setEditingBankAccount(acc); setIsBankAccountModalOpen(true); }}
+                  onDeleteAccountClick={handleDeleteBankAccount}
+                  onTransferClick={() => setIsBankTransferOpen(true)}
                 />
               </div>
             )}
@@ -2077,6 +2225,7 @@ export default function App() {
                 <PartnerLedger
                   transactions={partnerTransactions}
                   operatingTransactions={transactions}
+                  partners={masters.partners}
                   loading={loadingPartner}
                   onRefresh={fetchPartnerTransactions}
                   onAddClick={() => { setEditingPartnerTransaction(null); setIsPartnerFormOpen(true); }}
@@ -2093,9 +2242,27 @@ export default function App() {
                 <FinancialSummary
                   transactions={transactions}
                   bankTransactions={bankTransactions}
+                  bankAccounts={bankAccounts}
                   partnerTransactions={partnerTransactions}
                   wholesalePurchases={wholesalePurchases}
+                  partners={masters.partners}
                   apiBaseUrl={API_BASE_URL}
+                />
+              </div>
+            )}
+
+            {/* Render PAGE 5: BACKUPS & MASTERS */}
+            {activePage === 'settings' && (
+              <div className="animate-slide-up">
+                <SettingsBackupsPage
+                  apiBaseUrl={API_BASE_URL}
+                  masters={masters}
+                  onMastersChange={(next) => {
+                    setMasters(next);
+                    safeSetLocalStorage('cached_masters', next);
+                  }}
+                  onRestoreComplete={refreshAllData}
+                  onNotify={triggerNotification}
                 />
               </div>
             )}
@@ -2115,6 +2282,7 @@ export default function App() {
         onClose={() => { setIsFormOpen(false); setEditingTransaction(null); }}
         onSubmit={handleLedgerSubmit}
         transaction={editingTransaction}
+        categories={masters.categories}
       />
 
       {/* 2. Bank Ledger Form Modal */}
@@ -2123,6 +2291,7 @@ export default function App() {
         onClose={() => { setIsBankFormOpen(false); setEditingBankTransaction(null); }}
         onSubmit={handleBankSubmit}
         transaction={editingBankTransaction}
+        bankAccounts={bankAccounts}
       />
 
       {/* 3. Partner Ledger Form Modal */}
@@ -2131,7 +2300,7 @@ export default function App() {
         onClose={() => { setIsPartnerFormOpen(false); setEditingPartnerTransaction(null); }}
         onSubmit={handlePartnerSubmit}
         transaction={editingPartnerTransaction}
-        existingPartners={partnerTransactions.map(p => p.partnerName)}
+        existingPartners={Array.from(new Set([...(masters.partners || []), ...partnerTransactions.map(p => p.partnerName).filter(Boolean)]))}
       />
 
       {/* 4. Global Delete Confirmation Dialog */}
@@ -2149,6 +2318,8 @@ export default function App() {
         onClose={() => { setIsWholesaleFormOpen(false); setEditingWholesalePurchase(null); }}
         onSubmit={handleWholesaleSubmit}
         purchase={editingWholesalePurchase}
+        suppliers={masters.suppliers}
+        bankAccounts={bankAccounts}
       />
 
       {/* 6. Wholesale Quick Payment Modal */}
@@ -2157,6 +2328,23 @@ export default function App() {
         onClose={() => setPayingWholesalePurchase(null)}
         onRecordPayment={handleWholesalePay}
         purchase={payingWholesalePurchase}
+        bankAccounts={bankAccounts}
+      />
+
+      {/* 7. Saved Bank Account Modal */}
+      <BankAccountModal
+        isOpen={isBankAccountModalOpen}
+        onClose={() => { setIsBankAccountModalOpen(false); setEditingBankAccount(null); }}
+        onSubmit={handleSaveBankAccount}
+        account={editingBankAccount}
+      />
+
+      {/* 8. Bank-to-Bank Transfer Modal */}
+      <BankTransferModal
+        isOpen={isBankTransferOpen}
+        onClose={() => setIsBankTransferOpen(false)}
+        onTransfer={handleBankTransfer}
+        bankAccounts={bankAccounts}
       />
 
 

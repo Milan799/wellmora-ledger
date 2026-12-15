@@ -4,7 +4,7 @@ import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { matchesDateRange, isNativeMobileApp, saveExportedFile } from '../utils/helpers';
 
-export default function PartnerCapitalStatement({ isOpen, onClose, partnerTransactions = [], initialPartnerName = 'Milan Javiya' }) {
+export default function PartnerCapitalStatement({ isOpen, onClose, partnerTransactions = [], partners: masterPartners = [], initialPartnerName = 'Milan Javiya' }) {
   const [selectedPartner, setSelectedPartner] = useState(initialPartnerName);
   const [dateRange, setDateRange] = useState('all');
   const [startDate, setStartDate] = useState('');
@@ -13,8 +13,9 @@ export default function PartnerCapitalStatement({ isOpen, onClose, partnerTransa
   const statementRef = useRef(null);
 
   const defaultPartners = ['Milan Javiya', 'Krushang Prajapati', 'Umang Prajapati', 'Moksh Shah'];
+  const basePartners = (masterPartners && masterPartners.length > 0) ? masterPartners : defaultPartners;
   const partners = Array.from(new Set([
-    ...defaultPartners,
+    ...basePartners,
     ...partnerTransactions.map(t => t.partnerName).filter(Boolean)
   ]));
 

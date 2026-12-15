@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Calendar, IndianRupee, FileText, Layers } from 'lucide-react';
 import { getTodayLocalDate, toLocalDateString } from '../utils/helpers';
 
-export default function TransactionForm({ isOpen, onClose, onSubmit, transaction = null }) {
+export default function TransactionForm({ isOpen, onClose, onSubmit, transaction = null, categories: masterCategories = [] }) {
   const [formData, setFormData] = useState({
     date: getTodayLocalDate(),
     description: '',
@@ -11,6 +11,8 @@ export default function TransactionForm({ isOpen, onClose, onSubmit, transaction
     amount: '',
     isHandCash: false
   });
+  const [isCustomCategory, setIsCustomCategory] = useState(false);
+  const [customCategoryName, setCustomCategoryName] = useState('');
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -26,6 +28,8 @@ export default function TransactionForm({ isOpen, onClose, onSubmit, transaction
         isHandCash: transaction.isHandCash || false
       });
       setErrors({});
+      setIsCustomCategory(false);
+      setCustomCategoryName('');
     } else {
       setFormData({
         date: getTodayLocalDate(),
@@ -36,6 +40,8 @@ export default function TransactionForm({ isOpen, onClose, onSubmit, transaction
         isHandCash: false
       });
       setErrors({});
+      setIsCustomCategory(false);
+      setCustomCategoryName('');
     }
   }, [transaction, isOpen]);
 
@@ -95,7 +101,10 @@ export default function TransactionForm({ isOpen, onClose, onSubmit, transaction
     }
   };
 
-  const baseCategories = ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'ATM Cash Withdrawal', 'Others'];
+  const defaultCategories = ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'ATM Cash Withdrawal', 'Others'];
+  const baseCategories = Array.from(new Set([
+    ...((masterCategories && masterCategories.length > 0) ? masterCategories : defaultCategories)
+  ])).filter(Boolean);
   const categories = formData.category && !baseCategories.includes(formData.category)
     ? [...baseCategories, formData.category]
     : baseCategories;
@@ -243,27 +252,72 @@ export default function TransactionForm({ isOpen, onClose, onSubmit, transaction
 
           {/* Category */}
           <div>
-            <label className={`block text-xs font-bold mb-1.5 uppercase tracking-wider ${styles.label}`}>Category</label>
-            <div className="relative">
-              <div className={`absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none ${styles.icon}`}>
-                <Layers size={14} />
-              </div>
-              <select
-                name="category"
-                value={formData.category}
-                onChange={handleChange}
-                className={`block w-full pl-9 pr-10 py-2.5 border rounded-xl text-sm focus:ring-2 appearance-none cursor-pointer ${styles.input}`}
+            <div className="flex items-center justify-between mb-1.5">
+              <label className={`block text-xs font-bold uppercase tracking-wider ${styles.label}`}>Category</label>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !isCustomCategory;
+                  setIsCustomCategory(next);
+                  if (!next && !formData.category) {
+                    setFormData(prev => ({ ...prev, category: baseCategories[0] || 'Others' }));
+                  }
+                }}
+                className="text-xs text-violet-600 dark:text-violet-400 hover:underline font-semibold cursor-pointer"
               >
-                {categories.map(cat => (
-                  <option key={cat} value={cat} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-                    {cat}
-                  </option>
-                ))}
-              </select>
-              <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400 dark:text-slate-500">
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
-              </div>
+                {isCustomCategory ? 'Choose from list' : '+ Custom category'}
+              </button>
             </div>
+            {!isCustomCategory ? (
+              <div className="relative">
+                <div className={`absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none ${styles.icon}`}>
+                  <Layers size={14} />
+                </div>
+                <select
+                  name="category"
+                  value={formData.category}
+                  onChange={(e) => {
+                    if (e.target.value === '__CUSTOM__') {
+                      setIsCustomCategory(true);
+                      setCustomCategoryName('');
+                      setFormData(prev => ({ ...prev, category: '' }));
+                    } else {
+                      handleChange(e);
+                    }
+                  }}
+                  className={`block w-full pl-9 pr-10 py-2.5 border rounded-xl text-sm focus:ring-2 appearance-none cursor-pointer ${styles.input}`}
+                >
+                  {categories.map(cat => (
+                    <option key={cat} value={cat} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                      {cat}
+                    </option>
+                  ))}
+                  <option value="__CUSTOM__" className="bg-white dark:bg-slate-900 text-violet-600 dark:text-violet-400 font-semibold">
+                    + Add Custom Category...
+                  </option>
+                </select>
+                <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none text-slate-400 dark:text-slate-500">
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
+                </div>
+              </div>
+            ) : (
+              <div className="relative">
+                <div className={`absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none ${styles.icon}`}>
+                  <Layers size={14} />
+                </div>
+                <input
+                  type="text"
+                  value={customCategoryName}
+                  onChange={(e) => {
+                    setCustomCategoryName(e.target.value);
+                    setFormData(prev => ({ ...prev, category: e.target.value }));
+                  }}
+                  placeholder="Type custom category (e.g. Staff Salary, Rent)"
+                  className={`block w-full pl-9 pr-3 py-2.5 border rounded-xl text-sm focus:ring-2 ${styles.input}`}
+                  autoFocus
+                />
+              </div>
+            )}
           </div>
 
           {/* In Hand Cash Toggle */}

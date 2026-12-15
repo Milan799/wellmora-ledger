@@ -9,6 +9,7 @@ import { matchesDateRange, toLocalDateString, exportTableToExcel } from '../util
 export default function PartnerLedger({ 
   transactions, 
   operatingTransactions = [], 
+  partners = [],
   onEdit, 
   onDelete, 
   loading, 
@@ -154,6 +155,7 @@ export default function PartnerLedger({
         onClose={() => setIsDividendOpen(false)}
         transactions={operatingTransactions}
         partnerTransactions={transactions}
+        partners={partners}
         onPostShareDistribution={onAddPartnerFlow}
       />
 
@@ -162,6 +164,7 @@ export default function PartnerLedger({
         isOpen={isStatementOpen}
         onClose={() => setIsStatementOpen(false)}
         partnerTransactions={transactions}
+        partners={partners}
       />
 
       {/* Page Header */}
@@ -231,6 +234,7 @@ export default function PartnerLedger({
           isEmbedded={true}
           transactions={operatingTransactions}
           partnerTransactions={transactions}
+          partners={partners}
           onPostShareDistribution={onAddPartnerFlow}
         />
       ) : (

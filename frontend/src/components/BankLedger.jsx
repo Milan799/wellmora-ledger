@@ -1,10 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { Calendar, Search, RefreshCw, Trash2, Edit2, ArrowUpRight, ArrowDownRight, CreditCard, Wallet } from 'lucide-react';
+import { Calendar, Search, RefreshCw, Trash2, Edit2, ArrowUpRight, ArrowDownRight, CreditCard, Wallet, Landmark, ArrowRightLeft, Plus } from 'lucide-react';
 import ExportDropdown from './ExportDropdown';
 import Pagination from './Pagination';
 import { matchesDateRange, toLocalDateString, exportTableToExcel } from '../utils/helpers';
 
-export default function BankLedger({ transactions, onEdit, onDelete, loading, onRefresh, onAddClick }) {
+export default function BankLedger({
+  transactions,
+  bankAccounts = [],
+  onEdit,
+  onDelete,
+  loading,
+  onRefresh,
+  onAddClick,
+  onAddAccountClick,
+  onEditAccountClick,
+  onDeleteAccountClick,
+  onTransferClick
+}) {
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('All');
   const [filterStatus, setFilterStatus] = useState('All');
@@ -94,7 +106,10 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
     .filter(t => (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') && t.status === 'Completed')
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
-  const netBalance = totalDeposit - totalWithdrawal;
+  const totalOpeningBalance = (!hasActiveFilters && Array.isArray(bankAccounts))
+    ? bankAccounts.reduce((sum, acc) => sum + Number(acc.openingBalance || 0), 0)
+    : 0;
+  const netBalance = totalOpeningBalance + totalDeposit - totalWithdrawal;
 
   const hasActiveFilters = search || filterType !== 'All' || filterStatus !== 'All' || dateRange !== 'all' || startDate || endDate;
 
@@ -158,6 +173,17 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
             <ExportDropdown onExport={handleExport} />
           </div>
 
+          {onTransferClick && (
+            <button
+              type="button"
+              onClick={onTransferClick}
+              className="px-3.5 py-2 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/20 rounded-xl text-sky-600 dark:text-sky-400 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap"
+            >
+              <ArrowRightLeft size={14} />
+              Transfer
+            </button>
+          )}
+
           <button
             onClick={onAddClick}
             className="flex-1 sm:flex-initial px-4 py-2 wm-gradient-btn active:scale-95 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-pointer transition-all duration-200 whitespace-nowrap"
@@ -165,6 +191,91 @@ export default function BankLedger({ transactions, onEdit, onDelete, loading, on
             Add Transaction
           </button>
         </div>
+      </div>
+
+      {/* Saved Bank Accounts Master Strip */}
+      <div className="glass-panel rounded-2xl p-4 border border-slate-200 dark:border-slate-800 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Landmark size={16} className="text-violet-600 dark:text-violet-400" />
+            <h3 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+              Saved Bank Accounts ({bankAccounts.length})
+            </h3>
+          </div>
+          {onAddAccountClick && (
+            <button
+              type="button"
+              onClick={onAddAccountClick}
+              className="px-3 py-1.5 rounded-xl bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 text-violet-600 dark:text-violet-400 text-xs font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Plus size={13} /> Add Bank Account
+            </button>
+          )}
+        </div>
+
+        {bankAccounts.length === 0 ? (
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Save your business bank accounts (e.g. HDFC, SBI) to track per-bank balances, set opening balances, and execute Bank-to-Bank transfers.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {bankAccounts.map((acc) => {
+              const bal = Number(acc.currentBalance || 0);
+              return (
+                <div
+                  key={acc._id}
+                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col justify-between gap-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-black text-slate-900 dark:text-slate-100 truncate">{acc.bankName}</span>
+                        {acc.isDefault && (
+                          <span className="px-1.5 py-0.5 text-[9px] font-extrabold rounded bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                            Default
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                        {acc.accountNumber} • {acc.accountType || 'Current'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {onEditAccountClick && (
+                        <button
+                          type="button"
+                          onClick={() => onEditAccountClick(acc)}
+                          className="p-1 text-slate-400 hover:text-violet-600 cursor-pointer"
+                          title="Edit Bank Account"
+                        >
+                          <Edit2 size={12} />
+                        </button>
+                      )}
+                      {onDeleteAccountClick && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteAccountClick(acc)}
+                          className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                          title="Remove Bank Account"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-baseline justify-between pt-1.5 border-t border-slate-200/70 dark:border-slate-800/70">
+                    <span className="text-[10px] text-slate-400 font-semibold">
+                      Opening: {formatCurrency(acc.openingBalance || 0)}
+                    </span>
+                    <span className={`text-sm font-black ${bal >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                      {formatCurrency(bal)}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Dashboard Top Cards */}

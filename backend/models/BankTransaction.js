@@ -44,12 +44,36 @@ const bankTransactionSchema = new mongoose.Schema({
   linkedCashTransactionId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Transaction'
+  },
+  bankAccountId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'BankAccount'
+  },
+  linkedWholesalePurchaseId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'WholesalePurchase'
+  },
+  transferGroupId: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  isTransfer: {
+    type: Boolean,
+    default: false
+  },
+  referenceNumber: {
+    type: String,
+    trim: true,
+    default: ''
   }
 }, {
   timestamps: true
 });
 
 bankTransactionSchema.index({ date: -1, createdAt: -1 });
+bankTransactionSchema.index({ transferGroupId: 1 });
+bankTransactionSchema.index({ linkedWholesalePurchaseId: 1 });
 
 const BankTransaction = mongoose.model('BankTransaction', bankTransactionSchema);
 

@@ -13,9 +13,13 @@ export default function Filters({
   startDate = '',
   setStartDate,
   endDate = '',
-  setEndDate
+  setEndDate,
+  categories: masterCategories = []
 }) {
-  const categories = ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'ATM Cash Withdrawal', 'Others'];
+  const defaultCategories = ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'ATM Cash Withdrawal', 'Others'];
+  const categories = Array.from(new Set(
+    (masterCategories && masterCategories.length > 0) ? masterCategories : defaultCategories
+  )).filter(Boolean);
   const hasActiveFilters = search || filterType !== 'All' || filterCategory !== 'All' || dateRange !== 'all' || startDate || endDate;
 
   const handleClear = () => {

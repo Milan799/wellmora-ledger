@@ -14,15 +14,19 @@ import {
 } from 'lucide-react';
 import InteractiveDonutChart from './InteractiveDonutChart';
 import ExportDropdown from './ExportDropdown';
+import { SixMonthTrendsCard, FinancialStatementsPanel } from './TrendsAndStatementsPanel';
 import { matchesDateRange, isInternalTransferCategory, exportTableToExcel } from '../utils/helpers';
 
 export default function FinancialSummary({
   transactions = [],
   bankTransactions = [],
+  bankAccounts = [],
   partnerTransactions = [],
   wholesalePurchases = [],
+  partners: masterPartners = [],
   apiBaseUrl = ''
 }) {
+  const [summaryTab, setSummaryTab] = useState('overview'); // 'overview' | 'statements'
   const [dateRange, setDateRange] = useState('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -111,15 +115,30 @@ export default function FinancialSummary({
     .filter(t => (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') && t.status === 'Completed')
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
-  const bankNet = bankDeposits - bankWithdrawals;
+  const totalBankOpening = dateRange === 'all'
+    ? (bankAccounts || []).reduce((sum, acc) => sum + Number(acc.openingBalance || 0), 0)
+    : 0;
+  const bankNet = totalBankOpening + bankDeposits - bankWithdrawals;
 
-  // Group by Bank Account Name/Number
+  // Group by Bank Account Name/Number (including saved accounts opening balances when dateRange === 'all')
   const bankAccountsMap = {};
+  if (dateRange === 'all') {
+    (bankAccounts || []).forEach(acc => {
+      const key = `${acc.bankName} (A/C: ${acc.accountNumber || 'N/A'})`;
+      bankAccountsMap[key] = {
+        bankName: acc.bankName,
+        accountNumber: acc.accountNumber,
+        opening: Number(acc.openingBalance || 0),
+        deposits: 0,
+        withdrawals: 0
+      };
+    });
+  }
   activeBank.forEach(t => {
     if (t.status !== 'Completed') return;
     const key = `${t.bankName} (A/C: ${t.accountNumber || 'N/A'})`;
     if (!bankAccountsMap[key]) {
-      bankAccountsMap[key] = { bankName: t.bankName, accountNumber: t.accountNumber, deposits: 0, withdrawals: 0 };
+      bankAccountsMap[key] = { bankName: t.bankName, accountNumber: t.accountNumber, opening: 0, deposits: 0, withdrawals: 0 };
     }
     if (t.type === 'Deposit') {
       bankAccountsMap[key].deposits += Number(t.amount || 0);
@@ -130,7 +149,7 @@ export default function FinancialSummary({
 
   const bankAccountsList = Object.keys(bankAccountsMap).map(key => ({
     name: key,
-    net: bankAccountsMap[key].deposits - bankAccountsMap[key].withdrawals,
+    net: (bankAccountsMap[key].opening || 0) + bankAccountsMap[key].deposits - bankAccountsMap[key].withdrawals,
     deposits: bankAccountsMap[key].deposits,
     withdrawals: bankAccountsMap[key].withdrawals
   }));
@@ -146,10 +165,11 @@ export default function FinancialSummary({
 
   const partnerNet = partnerContribution - partnerWithdrawal;
 
-  // Dynamically discovered partners list merged with defaults
+  // Dynamically discovered partners list merged with Masters / defaults
   const defaultPartners = ['Milan Javiya', 'Krushang Prajapati', 'Umang Prajapati', 'Moksh Shah'];
+  const basePartners = (masterPartners && masterPartners.length > 0) ? masterPartners : defaultPartners;
   const partners = Array.from(new Set([
-    ...defaultPartners,
+    ...basePartners,
     ...activePartner.map(t => t.partnerName).filter(Boolean)
   ]));
   
@@ -292,10 +312,39 @@ export default function FinancialSummary({
           </h2>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => setSummaryTab('overview')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                summaryTab === 'overview'
+                  ? 'bg-white dark:bg-slate-900 text-violet-600 dark:text-violet-400 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              Overview & Trends
+            </button>
+            <button
+              type="button"
+              onClick={() => setSummaryTab('statements')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                summaryTab === 'statements'
+                  ? 'bg-white dark:bg-slate-900 text-violet-600 dark:text-violet-400 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              P&L & Balance Sheet
+            </button>
+          </div>
           <ExportDropdown onExport={handleFinancialSummaryExport} />
         </div>
       </div>
+
+      {summaryTab === 'statements' ? (
+        <FinancialStatementsPanel apiBaseUrl={apiBaseUrl} />
+      ) : (
+        <>
 
       {/* Date Range Selector Toolbar */}
       <div className="glass-panel rounded-xl p-3.5 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 text-xs">
@@ -397,6 +446,14 @@ export default function FinancialSummary({
           </div>
         </div>
       </div>
+
+      {/* 6-Month Cashflow & P&L Trend Chart */}
+      <SixMonthTrendsCard
+        apiBaseUrl={apiBaseUrl}
+        transactions={transactions}
+        bankTransactions={bankTransactions}
+        partnerTransactions={partnerTransactions}
+      />
 
       {/* Segment Totals Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4.5">
@@ -637,6 +694,8 @@ export default function FinancialSummary({
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

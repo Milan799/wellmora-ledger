@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { X, Calendar, IndianRupee, Landmark, FileText, Activity, ArrowRightLeft, Sparkles } from 'lucide-react';
 import { getTodayLocalDate, toLocalDateString } from '../utils/helpers';
 
-export default function BankForm({ isOpen, onClose, onSubmit, transaction = null }) {
+export default function BankForm({ isOpen, onClose, onSubmit, transaction = null, bankAccounts = [] }) {
   const [formData, setFormData] = useState({
     date: getTodayLocalDate(),
+    bankAccountId: '',
     bankName: '',
     accountNumber: '',
     type: 'Deposit',
@@ -13,14 +14,21 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
     description: '',
     syncToCash: false
   });
+  const [selectedAccountMode, setSelectedAccountMode] = useState('manual');
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (transaction) {
       const formattedDate = toLocalDateString(transaction.date);
+      const matched = (bankAccounts || []).find(
+        acc => String(acc._id) === String(transaction.bankAccountId) ||
+          (acc.bankName === transaction.bankName && acc.accountNumber === transaction.accountNumber)
+      );
+      setSelectedAccountMode(matched ? String(matched._id) : 'manual');
       setFormData({
         date: formattedDate,
+        bankAccountId: matched?._id || transaction.bankAccountId || '',
         bankName: transaction.bankName || '',
         accountNumber: transaction.accountNumber || '',
         type: transaction.type || 'Deposit',
@@ -31,10 +39,13 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
       });
       setErrors({});
     } else {
+      const defaultAcc = (bankAccounts || []).find(a => a.isDefault) || (bankAccounts || [])[0] || null;
+      setSelectedAccountMode(defaultAcc ? String(defaultAcc._id) : 'manual');
       setFormData({
         date: getTodayLocalDate(),
-        bankName: '',
-        accountNumber: '',
+        bankAccountId: defaultAcc?._id || '',
+        bankName: defaultAcc?.bankName || '',
+        accountNumber: defaultAcc?.accountNumber || '',
         type: 'Deposit',
         amount: '',
         status: 'Completed',
@@ -43,7 +54,7 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
       });
       setErrors({});
     }
-  }, [transaction, isOpen]);
+  }, [transaction, isOpen, bankAccounts]);
 
   if (!isOpen) return null;
 
@@ -211,6 +222,43 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
             </div>
           </div>
 
+          {bankAccounts && bankAccounts.length > 0 && (
+            <div>
+              <label className={`block text-xs font-bold mb-1.5 uppercase tracking-wider ${styles.label}`}>Saved Bank Account</label>
+              <select
+                value={selectedAccountMode}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedAccountMode(val);
+                  if (val === 'manual') {
+                    setFormData(prev => ({ ...prev, bankAccountId: '' }));
+                  } else {
+                    const acc = bankAccounts.find(a => String(a._id) === val);
+                    if (acc) {
+                      setFormData(prev => ({
+                        ...prev,
+                        bankAccountId: acc._id,
+                        bankName: acc.bankName,
+                        accountNumber: acc.accountNumber
+                      }));
+                      setErrors(prev => ({ ...prev, bankName: '', accountNumber: '' }));
+                    }
+                  }
+                }}
+                className={`block w-full px-3 py-2.5 border rounded-xl text-sm focus:ring-2 cursor-pointer ${styles.input}`}
+              >
+                {bankAccounts.map(acc => (
+                  <option key={acc._id} value={String(acc._id)} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                    {acc.bankName} ({acc.accountNumber}) — Bal: ₹{Number(acc.currentBalance || 0).toLocaleString('en-IN')}
+                  </option>
+                ))}
+                <option value="manual" className="bg-white dark:bg-slate-900 text-violet-600 font-semibold">
+                  + Enter Bank Name / Account Manually
+                </option>
+              </select>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Bank Name */}
             <div>
@@ -255,6 +303,43 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
             </div>
           </div>
 
+          {bankAccounts && bankAccounts.length > 0 && (
+            <div>
+              <label className={`block text-xs font-bold mb-1.5 uppercase tracking-wider ${styles.label}`}>Saved Bank Account</label>
+              <select
+                value={selectedAccountMode}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedAccountMode(val);
+                  if (val === 'manual') {
+                    setFormData(prev => ({ ...prev, bankAccountId: '' }));
+                  } else {
+                    const acc = bankAccounts.find(a => String(a._id) === val);
+                    if (acc) {
+                      setFormData(prev => ({
+                        ...prev,
+                        bankAccountId: acc._id,
+                        bankName: acc.bankName,
+                        accountNumber: acc.accountNumber
+                      }));
+                      setErrors(prev => ({ ...prev, bankName: '', accountNumber: '' }));
+                    }
+                  }
+                }}
+                className={`block w-full px-3 py-2.5 border rounded-xl text-sm focus:ring-2 cursor-pointer ${styles.input}`}
+              >
+                {bankAccounts.map(acc => (
+                  <option key={acc._id} value={String(acc._id)} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                    {acc.bankName} ({acc.accountNumber}) — Bal: ₹{Number(acc.currentBalance || 0).toLocaleString('en-IN')}
+                  </option>
+                ))}
+                <option value="manual" className="bg-white dark:bg-slate-900 text-violet-600 font-semibold">
+                  + Enter Bank Name / Account Manually
+                </option>
+              </select>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* Amount */}
             <div>
@@ -298,6 +383,43 @@ export default function BankForm({ isOpen, onClose, onSubmit, transaction = null
           </div>
 
           {/* Status & Description */}
+          {bankAccounts && bankAccounts.length > 0 && (
+            <div>
+              <label className={`block text-xs font-bold mb-1.5 uppercase tracking-wider ${styles.label}`}>Saved Bank Account</label>
+              <select
+                value={selectedAccountMode}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedAccountMode(val);
+                  if (val === 'manual') {
+                    setFormData(prev => ({ ...prev, bankAccountId: '' }));
+                  } else {
+                    const acc = bankAccounts.find(a => String(a._id) === val);
+                    if (acc) {
+                      setFormData(prev => ({
+                        ...prev,
+                        bankAccountId: acc._id,
+                        bankName: acc.bankName,
+                        accountNumber: acc.accountNumber
+                      }));
+                      setErrors(prev => ({ ...prev, bankName: '', accountNumber: '' }));
+                    }
+                  }
+                }}
+                className={`block w-full px-3 py-2.5 border rounded-xl text-sm focus:ring-2 cursor-pointer ${styles.input}`}
+              >
+                {bankAccounts.map(acc => (
+                  <option key={acc._id} value={String(acc._id)} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                    {acc.bankName} ({acc.accountNumber}) — Bal: ₹{Number(acc.currentBalance || 0).toLocaleString('en-IN')}
+                  </option>
+                ))}
+                <option value="manual" className="bg-white dark:bg-slate-900 text-violet-600 font-semibold">
+                  + Enter Bank Name / Account Manually
+                </option>
+              </select>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className={`block text-xs font-bold mb-1.5 uppercase tracking-wider ${styles.label}`}>Status</label>

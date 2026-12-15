@@ -9,12 +9,14 @@ import authRouter, { ensureDefaultAdmin } from './routes/auth.js';
 import { verifyToken } from './middleware/auth.js';
 import transactionRouter from './routes/transactions.js';
 import bankTransactionRouter from './routes/bankTransactions.js';
+import bankAccountsRouter from './routes/bankAccounts.js';
 import partnerFlowRouter from './routes/partnerFlows.js';
 import backupRouter from './routes/backups.js';
 import reportsRouter from './routes/reports.js';
 import digestRouter, { dispatchDigest, getPersistedDigestConfig } from './routes/digest.js';
 import ordersRouter from './routes/orders.js';
 import wholesalePurchaseRouter from './routes/wholesalePurchases.js';
+import mastersRouter from './routes/masters.js';
 import { createBackup, pruneOldBackups } from './backupManager.js';
 import cron from 'node-cron';
 import Transaction from './models/Transaction.js';
@@ -118,22 +120,26 @@ app.use('/auth', authRouter);
 // 7. Protected Financial Data Routes & Orders Endpoint (Protected by verifyToken and apiLimiter)
 app.use('/api/transactions', apiLimiter, verifyToken, transactionRouter);
 app.use('/api/bank-transactions', apiLimiter, verifyToken, bankTransactionRouter);
+app.use('/api/bank-accounts', apiLimiter, verifyToken, bankAccountsRouter);
 app.use('/api/partner-flows', apiLimiter, verifyToken, partnerFlowRouter);
 app.use('/api/backups', apiLimiter, verifyToken, backupRouter);
 app.use('/api/reports', apiLimiter, verifyToken, reportsRouter);
 app.use('/api/digest', apiLimiter, verifyToken, digestRouter);
 app.use('/api/orders', apiLimiter, verifyToken, ordersRouter);
 app.use('/api/wholesale-purchases', apiLimiter, verifyToken, wholesalePurchaseRouter);
+app.use('/api/masters', apiLimiter, verifyToken, mastersRouter);
 
 // Also mount data routes on root level fallback with rate-limiting for convenience
 app.use('/transactions', apiLimiter, verifyToken, transactionRouter);
 app.use('/bank-transactions', apiLimiter, verifyToken, bankTransactionRouter);
+app.use('/bank-accounts', apiLimiter, verifyToken, bankAccountsRouter);
 app.use('/partner-flows', apiLimiter, verifyToken, partnerFlowRouter);
 app.use('/backups', apiLimiter, verifyToken, backupRouter);
 app.use('/reports', apiLimiter, verifyToken, reportsRouter);
 app.use('/digest', apiLimiter, verifyToken, digestRouter);
 app.use('/orders', apiLimiter, verifyToken, ordersRouter);
 app.use('/wholesale-purchases', apiLimiter, verifyToken, wholesalePurchaseRouter);
+app.use('/masters', apiLimiter, verifyToken, mastersRouter);
 
 // Health Check Endpoint
 app.get(['/api/health', '/health'], (req, res) => {

@@ -74,12 +74,34 @@ const wholesalePurchaseSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Transaction'
   },
+  bankAccountId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'BankAccount'
+  },
+  bankName: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  accountNumber: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  linkedBankTransactionId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'BankTransaction'
+  },
   paymentHistory: [
     {
       amount: { type: Number, required: true, min: 0.01 },
       paymentMode: { type: String, default: 'Cash', trim: true },
       date: { type: Date, default: Date.now },
-      notes: { type: String, trim: true, default: '' }
+      notes: { type: String, trim: true, default: '' },
+      bankAccountId: { type: mongoose.Schema.Types.ObjectId, ref: 'BankAccount' },
+      bankName: { type: String, trim: true, default: '' },
+      accountNumber: { type: String, trim: true, default: '' },
+      linkedBankTransactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'BankTransaction' }
     }
   ]
 }, {

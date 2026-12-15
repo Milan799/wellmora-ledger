@@ -27,6 +27,7 @@ import { cleanWholesaleDescription, matchesDateRange, exportTableToCsv } from '.
 
 export default function WholesaleLedger({
   purchases = [],
+  suppliers = ['Dev', 'Sneh'],
   loading = false,
   error = null,
   onRefresh,
@@ -88,6 +89,27 @@ export default function WholesaleLedger({
     return purchases.filter(p => matchesDateRange(p.date || p.createdAt, dateRange, startDate, endDate));
   }, [purchases, dateRange, startDate, endDate]);
 
+  // Dynamic seller options built from Masters + existing purchases
+  const dynamicSellers = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    const add = (name) => {
+      const clean = String(name || '').trim();
+      if (!clean || clean.toLowerCase() === 'other') return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(clean);
+      }
+    };
+    (suppliers || []).forEach(add);
+    purchases.forEach(p => {
+      const disp = (p.sellerName === 'Other' && p.customSellerName) ? p.customSellerName : (p.customSellerName || p.sellerName);
+      add(disp);
+    });
+    return list;
+  }, [suppliers, purchases]);
+
   // 2. Metrics & Analytics Calculations (Date-Filtered)
   const metrics = useMemo(() => {
     let totalPurchased = 0;
@@ -95,11 +117,10 @@ export default function WholesaleLedger({
     let totalPending = 0;
     let totalQuantity = 0;
 
-    const sellerMap = {
-      Dev: { total: 0, paid: 0, pending: 0, count: 0, qty: 0 },
-      Sneh: { total: 0, paid: 0, pending: 0, count: 0, qty: 0 },
-      Other: { total: 0, paid: 0, pending: 0, count: 0, qty: 0 }
-    };
+    const sellerMap = {};
+    dynamicSellers.forEach(s => {
+      sellerMap[s] = { total: 0, paid: 0, pending: 0, count: 0, qty: 0 };
+    });
 
     dateFilteredPurchases.forEach(p => {
       const tot = Number(p.totalAmount || 0);
@@ -112,15 +133,17 @@ export default function WholesaleLedger({
       totalPending += pend;
       totalQuantity += q;
 
-      const isDev = (p.sellerName || '').toLowerCase() === 'dev';
-      const isSneh = (p.sellerName || '').toLowerCase() === 'sneh';
-      const sKey = isDev ? 'Dev' : (isSneh ? 'Sneh' : 'Other');
+      const rawDisplay = ((p.sellerName === 'Other' && p.customSellerName) ? p.customSellerName : (p.customSellerName || p.sellerName || 'Other')).trim();
+      const matchedKey = dynamicSellers.find(s => s.toLowerCase() === rawDisplay.toLowerCase()) || rawDisplay;
+      if (!sellerMap[matchedKey]) {
+        sellerMap[matchedKey] = { total: 0, paid: 0, pending: 0, count: 0, qty: 0 };
+      }
 
-      sellerMap[sKey].total += tot;
-      sellerMap[sKey].paid += pd;
-      sellerMap[sKey].pending += pend;
-      sellerMap[sKey].count += 1;
-      sellerMap[sKey].qty += q;
+      sellerMap[matchedKey].total += tot;
+      sellerMap[matchedKey].paid += pd;
+      sellerMap[matchedKey].pending += pend;
+      sellerMap[matchedKey].count += 1;
+      sellerMap[matchedKey].qty += q;
     });
 
     return {
@@ -131,7 +154,7 @@ export default function WholesaleLedger({
       count: dateFilteredPurchases.length,
       sellerMap
     };
-  }, [dateFilteredPurchases]);
+  }, [dateFilteredPurchases, dynamicSellers]);
 
   // 3. Search and Filter Matching
   const filteredPurchases = useMemo(() => {
@@ -153,12 +176,8 @@ export default function WholesaleLedger({
 
       // Seller filter
       if (sellerFilter !== 'All') {
-        const sName = (p.sellerName || '').toLowerCase();
-        const isDev = sName === 'dev';
-        const isSneh = sName === 'sneh';
-        if (sellerFilter === 'Dev' && !isDev) return false;
-        if (sellerFilter === 'Sneh' && !isSneh) return false;
-        if (sellerFilter === 'Other' && (isDev || isSneh)) return false;
+        const rawDisplay = ((p.sellerName === 'Other' && p.customSellerName) ? p.customSellerName : (p.customSellerName || p.sellerName || '')).trim().toLowerCase();
+        if (rawDisplay !== sellerFilter.toLowerCase()) return false;
       }
 
       // Status filter
@@ -422,78 +441,35 @@ export default function WholesaleLedger({
             <span className="text-[9px] font-bold text-slate-400">Balance</span>
           </div>
 
-          <div className="space-y-1.5 text-xs">
-            {/* Dev */}
-            <div className="flex items-center justify-between p-1.5 rounded-xl bg-violet-500/5 dark:bg-violet-950/20 border border-violet-500/10">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-violet-500" />
-                <span className="font-bold text-slate-800 dark:text-slate-200">Dev</span>
-                <span className="text-[10px] text-slate-400">({metrics.sellerMap.Dev.count})</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className={`font-black text-xs ${metrics.sellerMap.Dev.pending > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'}`}>
-                  {metrics.sellerMap.Dev.pending > 0 ? `Pend: ${formatCurrency(metrics.sellerMap.Dev.pending)}` : 'Cleared'}
-                </span>
-                {metrics.sellerMap.Dev.pending > 0 && onSettleSeller && (
-                  <button
-                    type="button"
-                    disabled={settlingSeller === 'Dev'}
-                    onClick={async () => {
-                      if (!window.confirm(`Settle all pending bills for Dev (${formatCurrency(metrics.sellerMap.Dev.pending)}) via Cash?`)) return;
-                      setSettlingSeller('Dev');
-                      try { await onSettleSeller('Dev', 'Cash'); } finally { setSettlingSeller(null); }
-                    }}
-                    className="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] font-black rounded-md cursor-pointer disabled:opacity-50"
-                  >
-                    {settlingSeller === 'Dev' ? '...' : 'Settle'}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Sneh */}
-            <div className="flex items-center justify-between p-1.5 rounded-xl bg-teal-500/5 dark:bg-teal-950/20 border border-teal-500/10">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-teal-500" />
-                <span className="font-bold text-slate-800 dark:text-slate-200">Sneh</span>
-                <span className="text-[10px] text-slate-400">({metrics.sellerMap.Sneh.count})</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className={`font-black text-xs ${metrics.sellerMap.Sneh.pending > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'}`}>
-                  {metrics.sellerMap.Sneh.pending > 0 ? `Pend: ${formatCurrency(metrics.sellerMap.Sneh.pending)}` : 'Cleared'}
-                </span>
-                {metrics.sellerMap.Sneh.pending > 0 && onSettleSeller && (
-                  <button
-                    type="button"
-                    disabled={settlingSeller === 'Sneh'}
-                    onClick={async () => {
-                      if (!window.confirm(`Settle all pending bills for Sneh (${formatCurrency(metrics.sellerMap.Sneh.pending)}) via Cash?`)) return;
-                      setSettlingSeller('Sneh');
-                      try { await onSettleSeller('Sneh', 'Cash'); } finally { setSettlingSeller(null); }
-                    }}
-                    className="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] font-black rounded-md cursor-pointer disabled:opacity-50"
-                  >
-                    {settlingSeller === 'Sneh' ? '...' : 'Settle'}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Other Wholesalers */}
-            {metrics.sellerMap.Other.count > 0 && (
-              <div className="flex items-center justify-between p-1.5 rounded-xl bg-amber-500/5 dark:bg-amber-950/20 border border-amber-500/10">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
-                  <span className="font-bold text-slate-800 dark:text-slate-200">Other</span>
-                  <span className="text-[10px] text-slate-400">({metrics.sellerMap.Other.count})</span>
+          <div className="space-y-1.5 text-xs max-h-28 overflow-y-auto pr-0.5">
+            {Object.entries(metrics.sellerMap).map(([sellerKey, stats]) => (
+              <div key={sellerKey} className="flex items-center justify-between p-1.5 rounded-xl bg-violet-500/5 dark:bg-violet-950/20 border border-violet-500/10">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-violet-500 shrink-0" />
+                  <span className="font-bold text-slate-800 dark:text-slate-200 truncate">{sellerKey}</span>
+                  <span className="text-[10px] text-slate-400 shrink-0">({stats.count})</span>
                 </div>
-                <div className="text-right">
-                  <span className={`font-black text-xs ${metrics.sellerMap.Other.pending > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'}`}>
-                    {metrics.sellerMap.Other.pending > 0 ? `Pend: ${formatCurrency(metrics.sellerMap.Other.pending)}` : 'Cleared'}
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className={`font-black text-xs ${stats.pending > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600'}`}>
+                    {stats.pending > 0 ? `Pend: ${formatCurrency(stats.pending)}` : 'Cleared'}
                   </span>
+                  {stats.pending > 0 && onSettleSeller && (
+                    <button
+                      type="button"
+                      disabled={settlingSeller === sellerKey}
+                      onClick={async () => {
+                        if (!window.confirm(`Settle all pending bills for ${sellerKey} (${formatCurrency(stats.pending)}) via Cash?`)) return;
+                        setSettlingSeller(sellerKey);
+                        try { await onSettleSeller(sellerKey, 'Cash'); } finally { setSettlingSeller(null); }
+                      }}
+                      className="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] font-black rounded-md cursor-pointer disabled:opacity-50"
+                    >
+                      {settlingSeller === sellerKey ? '...' : 'Settle'}
+                    </button>
+                  )}
                 </div>
               </div>
-            )}
+            ))}
           </div>
         </div>
       </div>
@@ -534,9 +510,7 @@ export default function WholesaleLedger({
             <span className="text-[9px] font-extrabold text-slate-400 dark:text-slate-500 px-1.5 uppercase shrink-0">Seller</span>
             {[
               { id: 'All', label: 'All Wholesalers' },
-              { id: 'Dev', label: 'Dev' },
-              { id: 'Sneh', label: 'Sneh' },
-              { id: 'Other', label: 'Other Wholesalers' }
+              ...dynamicSellers.map(s => ({ id: s, label: s }))
             ].map(opt => (
               <button
                 key={opt.id}

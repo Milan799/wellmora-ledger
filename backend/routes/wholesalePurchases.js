@@ -1,6 +1,8 @@
 import express from 'express';
 import WholesalePurchase from '../models/WholesalePurchase.js';
 import Transaction from '../models/Transaction.js';
+import BankTransaction from '../models/BankTransaction.js';
+import BankAccount from '../models/BankAccount.js';
 import {
   escapeRegex,
   round2,
@@ -12,6 +14,66 @@ import {
 } from '../utils/validation.js';
 
 const router = express.Router();
+
+function isBankPaymentMode(mode) {
+  const m = String(mode || '').trim().toLowerCase();
+  if (!m) return false;
+  return !m.includes('cash');
+}
+
+async function resolveBankAccountInfo(bankAccountId, bankName, accountNumber) {
+  if (isValidObjectId(bankAccountId)) {
+    const acc = await BankAccount.findById(bankAccountId).lean();
+    if (acc) {
+      return {
+        bankAccountId: acc._id,
+        bankName: acc.bankName,
+        accountNumber: acc.accountNumber
+      };
+    }
+  }
+  if (typeof bankName === 'string' && bankName.trim() && typeof accountNumber === 'string' && accountNumber.trim()) {
+    const matched = await BankAccount.findOne({
+      bankName: bankName.trim(),
+      accountNumber: accountNumber.trim()
+    }).lean();
+    return {
+      bankAccountId: matched?._id,
+      bankName: bankName.trim(),
+      accountNumber: accountNumber.trim()
+    };
+  }
+  const defaultAcc = (await BankAccount.findOne({ isDefault: true }).lean()) || (await BankAccount.findOne({}).sort({ createdAt: 1 }).lean());
+  if (defaultAcc) {
+    return {
+      bankAccountId: defaultAcc._id,
+      bankName: defaultAcc.bankName,
+      accountNumber: defaultAcc.accountNumber
+    };
+  }
+  return {
+    bankAccountId: undefined,
+    bankName: 'Business Bank',
+    accountNumber: 'UPI / Bank'
+  };
+}
+
+async function createWholesaleBankWithdrawal({ purchase, amount, mode, date, bankInfo, notes }) {
+  const displaySeller = getDisplaySeller(purchase);
+  const noteSuffix = notes ? ` (${notes})` : '';
+  const bankTx = new BankTransaction({
+    ...(bankInfo.bankAccountId ? { bankAccountId: bankInfo.bankAccountId } : {}),
+    bankName: bankInfo.bankName,
+    accountNumber: bankInfo.accountNumber,
+    type: 'Withdrawal',
+    amount: round2(amount),
+    status: 'Completed',
+    date: date || new Date(),
+    linkedWholesalePurchaseId: purchase._id,
+    description: `Wholesale ${mode} Payment to ${displaySeller}: ${purchase.description}${noteSuffix}`
+  });
+  return await bankTx.save();
+}
 
 function resolveCanonicalSeller(sellerName, customSellerName) {
   const effectiveSeller = (typeof sellerName === 'string' ? sellerName : '').trim();
@@ -43,13 +105,18 @@ function getDisplaySeller(purchase) {
 
 async function syncLinkedTransaction(purchase) {
   const displaySeller = getDisplaySeller(purchase);
+  const hasBankHistory = Array.isArray(purchase.paymentHistory) && purchase.paymentHistory.some(h => isBankPaymentMode(h.paymentMode));
+  const isCashTx = Array.isArray(purchase.paymentHistory) && purchase.paymentHistory.length > 0
+    ? !hasBankHistory
+    : !isBankPaymentMode(purchase.paymentMode);
+
   const txPayload = {
     date: purchase.date,
     description: `[Wholesale: ${displaySeller}] ${purchase.description} (${purchase.quantity} pcs @ ₹${purchase.unitPrice})`,
     category: 'Purchase',
     type: 'Debit',
     amount: round2(purchase.paidAmount),
-    isHandCash: (purchase.paymentMode || '').toLowerCase().includes('cash'),
+    isHandCash: isCashTx,
     isWholesalePurchase: true,
     sellerName: displaySeller,
     quantity: purchase.quantity,
@@ -153,6 +220,9 @@ router.post('/', async (req, res) => {
       paymentStatus,
       paidAmount,
       paymentMode,
+      bankAccountId,
+      bankName,
+      accountNumber,
       billNumber,
       notes
     } = req.body || {};
@@ -232,8 +302,20 @@ router.post('/', async (req, res) => {
     }
 
     const mode = typeof paymentMode === 'string' && paymentMode.trim() ? paymentMode.trim() : 'Cash';
+    const bankInfo = isBankPaymentMode(mode)
+      ? await resolveBankAccountInfo(bankAccountId, bankName, accountNumber)
+      : { bankAccountId: undefined, bankName: '', accountNumber: '' };
+
     const paymentHistory = finalPaid > 0
-      ? [{ amount: finalPaid, paymentMode: mode, date: purchaseDate, notes: 'Initial purchase payment' }]
+      ? [{
+          amount: finalPaid,
+          paymentMode: mode,
+          date: purchaseDate,
+          notes: 'Initial purchase payment',
+          ...(bankInfo.bankAccountId ? { bankAccountId: bankInfo.bankAccountId } : {}),
+          bankName: bankInfo.bankName,
+          accountNumber: bankInfo.accountNumber
+        }]
       : [];
 
     const newPurchase = new WholesalePurchase({
@@ -248,12 +330,35 @@ router.post('/', async (req, res) => {
       paidAmount: finalPaid,
       pendingAmount: finalPending,
       paymentMode: mode,
+      ...(bankInfo.bankAccountId ? { bankAccountId: bankInfo.bankAccountId } : {}),
+      bankName: bankInfo.bankName,
+      accountNumber: bankInfo.accountNumber,
       billNumber: typeof billNumber === 'string' ? billNumber.trim() : '',
       notes: typeof notes === 'string' ? notes.trim() : '',
       paymentHistory
     });
 
     const savedPurchase = await newPurchase.save();
+
+    if (finalPaid > 0 && isBankPaymentMode(mode)) {
+      try {
+        const bankTx = await createWholesaleBankWithdrawal({
+          purchase: savedPurchase,
+          amount: finalPaid,
+          mode,
+          date: purchaseDate,
+          bankInfo,
+          notes: 'Initial payment'
+        });
+        savedPurchase.linkedBankTransactionId = bankTx._id;
+        if (savedPurchase.paymentHistory[0]) {
+          savedPurchase.paymentHistory[0].linkedBankTransactionId = bankTx._id;
+        }
+        await savedPurchase.save();
+      } catch (bankErr) {
+        console.warn('Could not auto-create BankTransaction for wholesale purchase:', bankErr.message);
+      }
+    }
 
     try {
       await syncLinkedTransaction(savedPurchase);
@@ -270,12 +375,15 @@ router.post('/', async (req, res) => {
 // POST /settle-seller: Batch settle all pending/partial bills for a wholesaler
 router.post('/settle-seller', async (req, res) => {
   try {
-    const { sellerName, paymentMode, notes } = req.body || {};
+    const { sellerName, paymentMode, bankAccountId, bankName, accountNumber, notes } = req.body || {};
     if (typeof sellerName !== 'string' || !sellerName.trim()) {
       return res.status(400).json({ message: 'Seller name is required' });
     }
     const target = sellerName.trim();
     const mode = typeof paymentMode === 'string' && paymentMode.trim() ? paymentMode.trim() : 'Cash';
+    const bankInfo = isBankPaymentMode(mode)
+      ? await resolveBankAccountInfo(bankAccountId, bankName, accountNumber)
+      : { bankAccountId: undefined, bankName: '', accountNumber: '' };
 
     const query = {
       pendingAmount: { $gt: 0 },
@@ -301,11 +409,41 @@ router.post('/settle-seller', async (req, res) => {
       purchase.pendingAmount = 0;
       purchase.paymentStatus = 'Done';
       purchase.paymentMode = mode;
+      if (isBankPaymentMode(mode)) {
+        if (bankInfo.bankAccountId) purchase.bankAccountId = bankInfo.bankAccountId;
+        purchase.bankName = bankInfo.bankName;
+        purchase.accountNumber = bankInfo.accountNumber;
+      }
+
+      let createdBankTxId = undefined;
+      if (isBankPaymentMode(mode)) {
+        try {
+          const bankTx = await createWholesaleBankWithdrawal({
+            purchase,
+            amount: rem,
+            mode,
+            date: new Date(),
+            bankInfo,
+            notes: typeof notes === 'string' && notes.trim() ? notes.trim() : `Bulk settlement for ${target}`
+          });
+          createdBankTxId = bankTx._id;
+          if (!purchase.linkedBankTransactionId) {
+            purchase.linkedBankTransactionId = bankTx._id;
+          }
+        } catch (bankErr) {
+          console.warn('Could not auto-create BankTransaction during seller settlement:', bankErr.message);
+        }
+      }
+
       purchase.paymentHistory.push({
         amount: rem,
         paymentMode: mode,
         date: new Date(),
-        notes: typeof notes === 'string' && notes.trim() ? notes.trim() : `Bulk settlement for ${target}`
+        notes: typeof notes === 'string' && notes.trim() ? notes.trim() : `Bulk settlement for ${target}`,
+        ...(bankInfo.bankAccountId ? { bankAccountId: bankInfo.bankAccountId } : {}),
+        bankName: bankInfo.bankName,
+        accountNumber: bankInfo.accountNumber,
+        ...(createdBankTxId ? { linkedBankTransactionId: createdBankTxId } : {})
       });
       if (typeof notes === 'string' && notes.trim()) {
         purchase.notes = purchase.notes
@@ -349,6 +487,9 @@ router.put('/:id', async (req, res) => {
       paymentStatus,
       paidAmount,
       paymentMode,
+      bankAccountId,
+      bankName,
+      accountNumber,
       billNumber,
       notes
     } = req.body || {};
@@ -440,6 +581,67 @@ router.put('/:id', async (req, res) => {
     existing.paidAmount = paid;
     existing.pendingAmount = Math.max(0, round2(existing.totalAmount - paid));
 
+    const modeForBank = existing.paymentMode || 'Cash';
+    if (isBankPaymentMode(modeForBank) && paid > 0) {
+      const bankInfo = await resolveBankAccountInfo(
+        bankAccountId !== undefined ? bankAccountId : existing.bankAccountId,
+        bankName !== undefined ? bankName : existing.bankName,
+        accountNumber !== undefined ? accountNumber : existing.accountNumber
+      );
+      if (bankInfo.bankAccountId) existing.bankAccountId = bankInfo.bankAccountId;
+      existing.bankName = bankInfo.bankName;
+      existing.accountNumber = bankInfo.accountNumber;
+    }
+
+    // Re-sync paymentHistory if only initial entry or empty so Cash vs Bank tracking stays accurate
+    if (paid <= 0) {
+      existing.paymentHistory = [];
+    } else if (!Array.isArray(existing.paymentHistory) || existing.paymentHistory.length <= 1) {
+      existing.paymentHistory = [{
+        amount: paid,
+        paymentMode: modeForBank,
+        date: existing.date,
+        notes: 'Purchase payment',
+        ...(existing.bankAccountId ? { bankAccountId: existing.bankAccountId } : {}),
+        bankName: existing.bankName || '',
+        accountNumber: existing.accountNumber || ''
+      }];
+    }
+
+    // Sync BankTransaction withdrawals on edit
+    try {
+      if (!isBankPaymentMode(modeForBank) || paid <= 0) {
+        await BankTransaction.deleteMany({ linkedWholesalePurchaseId: existing._id });
+        existing.linkedBankTransactionId = undefined;
+      } else {
+        const existingBankTxs = await BankTransaction.find({ linkedWholesalePurchaseId: existing._id });
+        const bankInfo = await resolveBankAccountInfo(existing.bankAccountId, existing.bankName, existing.accountNumber);
+        if (existingBankTxs.length === 1) {
+          const btx = existingBankTxs[0];
+          btx.amount = paid;
+          btx.date = existing.date;
+          if (bankInfo.bankAccountId) btx.bankAccountId = bankInfo.bankAccountId;
+          btx.bankName = bankInfo.bankName;
+          btx.accountNumber = bankInfo.accountNumber;
+          btx.description = `Wholesale ${modeForBank} Payment to ${getDisplaySeller(existing)}: ${existing.description}`;
+          await btx.save();
+          existing.linkedBankTransactionId = btx._id;
+        } else if (existingBankTxs.length === 0) {
+          const bankTx = await createWholesaleBankWithdrawal({
+            purchase: existing,
+            amount: paid,
+            mode: modeForBank,
+            date: existing.date,
+            bankInfo,
+            notes: 'Synced on update'
+          });
+          existing.linkedBankTransactionId = bankTx._id;
+        }
+      }
+    } catch (bankErr) {
+      console.warn('Could not sync BankTransaction on wholesale update:', bankErr.message);
+    }
+
     const updatedPurchase = await existing.save();
 
     try {
@@ -462,7 +664,7 @@ router.patch('/:id/pay', async (req, res) => {
       return res.status(400).json({ message: 'Invalid wholesale purchase ID' });
     }
 
-    const { paymentAmount, paymentMode, notes } = req.body || {};
+    const { paymentAmount, paymentMode, bankAccountId, bankName, accountNumber, notes } = req.body || {};
     if (!isFinitePositive(paymentAmount)) {
       return res.status(400).json({ message: 'Payment amount must be a valid number greater than 0' });
     }
@@ -489,6 +691,14 @@ router.patch('/:id/pay', async (req, res) => {
       ? (existing.notes ? `${existing.notes} | Paid ₹${payVal}: ${noteText}` : `Paid ₹${payVal}: ${noteText}`)
       : existing.notes;
 
+    const bankInfo = isBankPaymentMode(nextMode)
+      ? await resolveBankAccountInfo(
+          bankAccountId !== undefined ? bankAccountId : existing.bankAccountId,
+          bankName !== undefined ? bankName : existing.bankName,
+          accountNumber !== undefined ? accountNumber : existing.accountNumber
+        )
+      : { bankAccountId: undefined, bankName: '', accountNumber: '' };
+
     // Atomic conditional update prevents concurrent double-payment race condition
     const updatedPurchase = await WholesalePurchase.findOneAndUpdate(
       { _id: id, paidAmount: existing.paidAmount },
@@ -498,6 +708,11 @@ router.patch('/:id/pay', async (req, res) => {
           pendingAmount: newPending,
           paymentStatus: newStatus,
           paymentMode: nextMode,
+          ...(isBankPaymentMode(nextMode) ? {
+            ...(bankInfo.bankAccountId ? { bankAccountId: bankInfo.bankAccountId } : {}),
+            bankName: bankInfo.bankName,
+            accountNumber: bankInfo.accountNumber
+          } : {}),
           notes: nextNotes
         },
         $push: {
@@ -505,7 +720,10 @@ router.patch('/:id/pay', async (req, res) => {
             amount: payVal,
             paymentMode: nextMode,
             date: new Date(),
-            notes: noteText
+            notes: noteText,
+            ...(bankInfo.bankAccountId ? { bankAccountId: bankInfo.bankAccountId } : {}),
+            bankName: bankInfo.bankName,
+            accountNumber: bankInfo.accountNumber
           }
         }
       },
@@ -514,6 +732,29 @@ router.patch('/:id/pay', async (req, res) => {
 
     if (!updatedPurchase) {
       return res.status(409).json({ message: 'Payment conflict detected. Please refresh and try again.' });
+    }
+
+    if (isBankPaymentMode(nextMode) && payVal > 0) {
+      try {
+        const bankTx = await createWholesaleBankWithdrawal({
+          purchase: updatedPurchase,
+          amount: payVal,
+          mode: nextMode,
+          date: new Date(),
+          bankInfo,
+          notes: noteText || 'Installment payment'
+        });
+        if (!updatedPurchase.linkedBankTransactionId) {
+          updatedPurchase.linkedBankTransactionId = bankTx._id;
+        }
+        const lastHist = updatedPurchase.paymentHistory[updatedPurchase.paymentHistory.length - 1];
+        if (lastHist) {
+          lastHist.linkedBankTransactionId = bankTx._id;
+        }
+        await updatedPurchase.save();
+      } catch (bankErr) {
+        console.warn('Could not auto-create BankTransaction on wholesale payment:', bankErr.message);
+      }
     }
 
     // Update or create linked Transaction (including isHandCash update!)
@@ -547,8 +788,9 @@ router.delete('/:id', async (req, res) => {
         await Transaction.findByIdAndDelete(purchase.linkedTransactionId);
       }
       await Transaction.deleteMany({ wholesalePurchaseId: id });
+      await BankTransaction.deleteMany({ linkedWholesalePurchaseId: id });
     } catch (txErr) {
-      console.warn('Could not delete linked transaction:', txErr.message);
+      console.warn('Could not delete linked transactions:', txErr.message);
     }
 
     await WholesalePurchase.findByIdAndDelete(id);

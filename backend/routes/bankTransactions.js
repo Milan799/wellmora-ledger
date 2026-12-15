@@ -62,7 +62,7 @@ router.get('/', async (req, res) => {
 // POST a new bank transaction
 router.post('/', async (req, res) => {
   try {
-    const { date, bankName, accountNumber, type, amount, status, description, linkedCashTransactionId } = req.body || {};
+    const { date, bankName, accountNumber, type, amount, status, description, linkedCashTransactionId, bankAccountId, referenceNumber } = req.body || {};
 
     if (typeof bankName !== 'string' || bankName.trim() === '') {
       return res.status(400).json({ message: 'Bank name is required' });
@@ -89,7 +89,9 @@ router.post('/', async (req, res) => {
       amount: round2(amount),
       status: status || 'Completed',
       description: typeof description === 'string' ? description.trim() : '',
-      ...(isValidObjectId(linkedCashTransactionId) ? { linkedCashTransactionId } : {})
+      ...(isValidObjectId(linkedCashTransactionId) ? { linkedCashTransactionId } : {}),
+      ...(isValidObjectId(bankAccountId) ? { bankAccountId } : {}),
+      ...(typeof referenceNumber === 'string' && referenceNumber.trim() ? { referenceNumber: referenceNumber.trim() } : {})
     });
 
     const savedTransaction = await newTransaction.save();
@@ -107,7 +109,7 @@ router.put('/:id', async (req, res) => {
       return res.status(400).json({ message: 'Invalid bank transaction ID' });
     }
 
-    const { date, bankName, accountNumber, type, amount, status, description, linkedCashTransactionId } = req.body || {};
+    const { date, bankName, accountNumber, type, amount, status, description, linkedCashTransactionId, bankAccountId, referenceNumber } = req.body || {};
 
     if (bankName !== undefined && (typeof bankName !== 'string' || bankName.trim() === '')) {
       return res.status(400).json({ message: 'Bank name cannot be empty' });
@@ -195,10 +197,25 @@ router.delete('/:id', async (req, res) => {
       }
     }
 
+    // If this was part of a Bank-to-Bank transfer, remove its paired transfer leg too
+    let deletedPairedTransferCount = 0;
+    if (deleted.transferGroupId) {
+      try {
+        const pairRes = await BankTransaction.deleteMany({
+          transferGroupId: deleted.transferGroupId,
+          _id: { $ne: deleted._id }
+        });
+        deletedPairedTransferCount = pairRes.deletedCount || 0;
+      } catch (trfErr) {
+        console.warn('Could not delete paired transfer leg:', trfErr.message);
+      }
+    }
+
     res.json({
       message: 'Bank transaction successfully deleted',
       id,
-      deletedLinkedCashId: deleted.linkedCashTransactionId || null
+      deletedLinkedCashId: deleted.linkedCashTransactionId || null,
+      deletedPairedTransferCount
     });
   } catch (error) {
     res.status(500).json({ message: 'Error deleting bank transaction', error: error.message });
