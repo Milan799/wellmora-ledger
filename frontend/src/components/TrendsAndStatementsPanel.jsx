@@ -7,9 +7,17 @@ import {
   RefreshCw,
   Scale,
   BarChart3,
-  Download
+  Download,
+  FileText
 } from 'lucide-react';
-import { exportTableToExcel, isInternalTransferCategory } from '../utils/helpers';
+import jsPDF from 'jspdf';
+import {
+  exportTableToExcel,
+  isInternalTransferCategory,
+  isNativeMobileApp,
+  saveExportedFile,
+  formatDisplayDate
+} from '../utils/helpers';
 
 export function SixMonthTrendsCard({
   apiBaseUrl,
@@ -450,6 +458,101 @@ export function FinancialStatementsPanel({ apiBaseUrl }) {
     });
   };
 
+  const handleExportStatementsPdf = async () => {
+    if (!report?.primary) return;
+    const { pnl, balanceSheet, cashFlow } = report.primary;
+    const fmtPdf = (val) => {
+      const n = Number(val || 0);
+      const absStr = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(n));
+      return `${n < 0 ? '-' : ''}Rs. ${absStr}`;
+    };
+
+    const doc = new jsPDF({ orientation: 'p', unit: 'mm', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const marginL = 14;
+    const contentW = pageW - 28;
+
+    doc.setFillColor(67, 56, 202);
+    doc.rect(0, 0, pageW, 26, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15);
+    doc.setTextColor(255, 255, 255);
+    doc.text('WELLMORA ENTERPRISE', marginL, 11.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(224, 231, 255);
+    doc.text(`Profit & Loss, Balance Sheet & Cash Flow (${preset.toUpperCase()})`, marginL, 18.5);
+    doc.text(`Generated: ${formatDisplayDate(new Date())}`, pageW - marginL, 18.5, { align: 'right' });
+
+    const drawSection = (title, rows, startY) => {
+      let y = startY;
+      doc.setFillColor(30, 41, 59);
+      doc.rect(marginL, y, contentW, 8, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(255, 255, 255);
+      doc.text(title, marginL + 3, y + 5.5);
+      doc.text('AMOUNT (INR)', pageW - marginL - 3, y + 5.5, { align: 'right' });
+      y += 8;
+
+      rows.forEach(([label, val, highlight], idx) => {
+        if (highlight) {
+          doc.setFillColor(245, 243, 255);
+          doc.rect(marginL, y, contentW, 8.5, 'F');
+        } else if (idx % 2 === 1) {
+          doc.setFillColor(248, 250, 252);
+          doc.rect(marginL, y, contentW, 8.5, 'F');
+        }
+        doc.setDrawColor(226, 232, 240);
+        doc.line(marginL, y + 8.5, marginL + contentW, y + 8.5);
+        doc.setFont('helvetica', highlight ? 'bold' : 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(30, 41, 59);
+        doc.text(label, marginL + 3, y + 5.7);
+        doc.text(fmtPdf(val), pageW - marginL - 3, y + 5.7, { align: 'right' });
+        y += 8.5;
+      });
+      return y + 7;
+    };
+
+    let y = 34;
+    y = drawSection('PROFIT & LOSS STATEMENT', [
+      ['Operating Revenue (Sales / Credits)', pnl.revenue, false],
+      ['Purchases / COGS', -pnl.purchases, false],
+      ['Gross Profit', pnl.grossProfit, true],
+      ['Operating Expenses', -pnl.operatingExpenses, false],
+      ['Total Expenses', pnl.totalExpenses, false],
+      ['Net Income / Profit', pnl.netIncome, true]
+    ], y);
+
+    y = drawSection('BALANCE SHEET SNAPSHOT', [
+      ['In-Hand Cash', balanceSheet.assets.inHandCash, false],
+      ['Bank Accounts Balance', balanceSheet.assets.bankBalance, false],
+      ['Total Liquid Assets', balanceSheet.assets.totalAssets, true],
+      ['Wholesale Accounts Payable (Liabilities)', balanceSheet.liabilities.accountsPayable, false],
+      ['Net Worth (Assets - Liabilities)', balanceSheet.netWorth, true],
+      ['Net Partner Equity', balanceSheet.equity.netPartnerEquity, false],
+      ['Cumulative Retained Earnings', balanceSheet.equity.retainedEarnings, false]
+    ], y);
+
+    drawSection('CASH FLOW SUMMARY', [
+      ['Operating Cash Flow', cashFlow.operatingCashFlow, false],
+      ['Financing Cash Flow (Partner Net)', cashFlow.financingCashFlow, false],
+      ['Net Cash Flow', cashFlow.netCashFlow, true]
+    ], y);
+
+    const pdfFilename = `Wellmora_PnL_BalanceSheet_${preset}.pdf`;
+    if (isNativeMobileApp()) {
+      await saveExportedFile({
+        filename: pdfFilename,
+        mimeType: 'application/pdf',
+        base64Data: doc.output('datauristring')
+      });
+    } else {
+      doc.save(pdfFilename);
+    }
+  };
+
   const primary = report?.primary;
   const variance = report?.variance;
 
@@ -511,13 +614,22 @@ export function FinancialStatementsPanel({ apiBaseUrl }) {
           </button>
 
           {primary && (
-            <button
-              type="button"
-              onClick={handleExportStatements}
-              className="px-3.5 py-2 rounded-xl bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 text-violet-600 dark:text-violet-400 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Download size={14} /> Export Statement
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportStatements}
+                className="px-3 py-2 rounded-xl bg-violet-500/10 hover:bg-violet-500/20 border border-violet-500/20 text-violet-600 dark:text-violet-400 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download size={14} /> Excel
+              </button>
+              <button
+                type="button"
+                onClick={handleExportStatementsPdf}
+                className="px-3 py-2 rounded-xl wm-gradient-btn text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileText size={14} /> PDF
+              </button>
+            </div>
           )}
         </div>
       </div>

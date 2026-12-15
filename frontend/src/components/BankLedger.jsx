@@ -106,12 +106,12 @@ export default function BankLedger({
     .filter(t => (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') && t.status === 'Completed')
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
+  const hasActiveFilters = search || filterType !== 'All' || filterStatus !== 'All' || dateRange !== 'all' || startDate || endDate;
+
   const totalOpeningBalance = (!hasActiveFilters && Array.isArray(bankAccounts))
     ? bankAccounts.reduce((sum, acc) => sum + Number(acc.openingBalance || 0), 0)
     : 0;
   const netBalance = totalOpeningBalance + totalDeposit - totalWithdrawal;
-
-  const hasActiveFilters = search || filterType !== 'All' || filterStatus !== 'All' || dateRange !== 'all' || startDate || endDate;
 
   const handleClearFilters = () => {
     setSearch('');

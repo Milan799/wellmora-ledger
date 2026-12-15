@@ -13,7 +13,7 @@ import {
   Package,
   KeyRound,
   Check,
-  Settings
+  Tags
 } from 'lucide-react';
 import Logo from './Logo';
 import { COLOR_THEMES, getThemeConfig } from '../utils/themes';
@@ -41,7 +41,7 @@ export default function Sidebar({
     { id: 'bank', label: 'Bank Accounts', shortLabel: 'Banks', icon: Building2 },
     { id: 'partner', label: 'Partner Investments', shortLabel: 'Partners', icon: Users2 },
     { id: 'summary', label: 'Financial Overview', shortLabel: 'Overview', icon: BarChart3 },
-    { id: 'settings', label: 'Backups & Masters', shortLabel: 'Settings', icon: Settings }
+    { id: 'settings', label: 'Business Masters', shortLabel: 'Masters', icon: Tags }
   ];
 
   const renderThemeControls = () => (

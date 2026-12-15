@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { AlertCircle, RefreshCw, ShieldCheck, Palette, LogOut, Database } from 'lucide-react';
+import { AlertCircle, RefreshCw, ShieldCheck, Palette, LogOut, Tags } from 'lucide-react';
 
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
@@ -28,7 +28,7 @@ import ChangePasswordModal from './components/ChangePasswordModal';
 import ThemeSelectorSheet from './components/ThemeSelectorSheet';
 import BankAccountModal from './components/BankAccountModal';
 import BankTransferModal from './components/BankTransferModal';
-import SettingsBackupsPage from './components/SettingsBackupsPage';
+import BusinessMastersPage from './components/BusinessMastersPage';
 import {
   DEFAULT_COLOR_THEME,
   getThemeConfig,
@@ -1975,10 +1975,10 @@ export default function App() {
               color: activePage === 'settings' ? 'var(--wm-accent)' : 'var(--wm-text)',
               backgroundColor: 'var(--wm-soft)'
             }}
-            title="Backups & Business Masters"
-            aria-label="Backups and Masters"
+            title="Business Masters"
+            aria-label="Business Masters"
           >
-            <Database size={16} />
+            <Tags size={16} />
           </button>
 
           <button
@@ -2251,17 +2251,16 @@ export default function App() {
               </div>
             )}
 
-            {/* Render PAGE 5: BACKUPS & MASTERS */}
+            {/* Render PAGE 5: BUSINESS MASTERS */}
             {activePage === 'settings' && (
               <div className="animate-slide-up">
-                <SettingsBackupsPage
+                <BusinessMastersPage
                   apiBaseUrl={API_BASE_URL}
                   masters={masters}
                   onMastersChange={(next) => {
                     setMasters(next);
                     safeSetLocalStorage('cached_masters', next);
                   }}
-                  onRestoreComplete={refreshAllData}
                   onNotify={triggerNotification}
                 />
               </div>
