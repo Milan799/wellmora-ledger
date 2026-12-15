@@ -36,14 +36,16 @@ const isExtensionMsgError = (err) => {
 window.addEventListener('unhandledrejection', (event) => {
   if (isExtensionMsgError(event?.reason) || isExtensionMsgError(event)) {
     event.preventDefault();
+    event.stopImmediatePropagation?.();
   }
-});
+}, true);
 
 window.addEventListener('error', (event) => {
-  if (isExtensionMsgError(event?.error) || isExtensionMsgError(event)) {
+  if (isExtensionMsgError(event?.error) || isExtensionMsgError(event?.message) || isExtensionMsgError(event)) {
     event.preventDefault();
+    event.stopImmediatePropagation?.();
   }
-});
+}, true);
 
 class ErrorBoundary extends Component {
   constructor(props) {

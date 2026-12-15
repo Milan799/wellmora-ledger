@@ -77,7 +77,7 @@ export default function BankLedger({
   const normalizeKey = (val) => String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
   // Compute live per-account balances directly from completed transactions so cards always stay synced
-  const { savedAccountStats, unsavedAccountStats } = useMemo(() => {
+  const { savedAccountStats, savedTxIdSet } = useMemo(() => {
     const accounts = Array.isArray(bankAccounts) ? bankAccounts : [];
     const accNumCounts = new Map();
     accounts.forEach(acc => {
@@ -90,12 +90,12 @@ export default function BankLedger({
       statsByAccId.set(String(acc._id), { deposits: 0, withdrawals: 0, count: 0 });
     });
 
-    const unsavedMap = new Map();
+    const matchedTxIds = new Set();
 
     safeTransactions.forEach(tx => {
-      if (tx.status !== 'Completed') return;
       const amt = Number(tx.amount || 0);
       const isDeposit = tx.type === 'Deposit';
+      const isCompleted = tx.status === 'Completed';
 
       let matchedAcc = null;
       if (tx.bankAccountId) {
@@ -114,27 +114,15 @@ export default function BankLedger({
       }
 
       if (matchedAcc) {
-        const entry = statsByAccId.get(String(matchedAcc._id));
-        if (entry) {
-          if (isDeposit) entry.deposits += amt;
-          else entry.withdrawals += amt;
-          entry.count += 1;
+        matchedTxIds.add(String(tx._id));
+        if (isCompleted) {
+          const entry = statsByAccId.get(String(matchedAcc._id));
+          if (entry) {
+            if (isDeposit) entry.deposits += amt;
+            else entry.withdrawals += amt;
+            entry.count += 1;
+          }
         }
-      } else {
-        const uKey = `${normalizeKey(tx.bankName)}|${normalizeKey(tx.accountNumber)}`;
-        if (!unsavedMap.has(uKey)) {
-          unsavedMap.set(uKey, {
-            bankName: String(tx.bankName || 'Unknown').replace(/\s+/g, ' ').trim(),
-            accountNumber: String(tx.accountNumber || '').trim(),
-            deposits: 0,
-            withdrawals: 0,
-            count: 0
-          });
-        }
-        const uEntry = unsavedMap.get(uKey);
-        if (isDeposit) uEntry.deposits += amt;
-        else uEntry.withdrawals += amt;
-        uEntry.count += 1;
       }
     });
 
@@ -150,15 +138,15 @@ export default function BankLedger({
       };
     });
 
-    const unsaved = Array.from(unsavedMap.values()).map(u => ({
-      ...u,
-      net: u.deposits - u.withdrawals
-    }));
-
-    return { savedAccountStats: saved, unsavedAccountStats: unsaved };
+    return { savedAccountStats: saved, savedTxIdSet: matchedTxIds };
   }, [bankAccounts, safeTransactions]);
 
   const filtered = safeTransactions.filter(t => {
+    // Scope Bank Accounts page strictly to Saved Bank Accounts when at least one is configured
+    if (Array.isArray(bankAccounts) && bankAccounts.length > 0) {
+      if (!savedTxIdSet.has(String(t._id))) return false;
+    }
+
     const matchesSearch = 
       (t.bankName || '').toLowerCase().includes(search.toLowerCase()) || 
       (t.description || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -368,30 +356,6 @@ export default function BankLedger({
                 </div>
               );
             })}
-          </div>
-        )}
-
-        {unsavedAccountStats.length > 0 && (
-          <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/70 space-y-2">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400 block">
-              Other Accounts in Transactions (Not Saved Above — included in Net Bank Balance)
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {unsavedAccountStats.map((u) => (
-                <button
-                  type="button"
-                  key={`${u.bankName}|${u.accountNumber}`}
-                  onClick={() => setSearch(prev => (prev === u.accountNumber ? '' : (u.accountNumber || u.bankName)))}
-                  className="px-3 py-1.5 rounded-xl border border-amber-500/25 bg-amber-500/10 text-xs font-bold flex items-center gap-2 cursor-pointer hover:bg-amber-500/15"
-                  title="Click to filter these transactions"
-                >
-                  <span className="text-slate-800 dark:text-slate-100">{u.bankName} ({u.accountNumber || 'N/A'})</span>
-                  <span className={u.net >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
-                    {u.net >= 0 ? '+' : ''}{formatCurrency(u.net)}
-                  </span>
-                </button>
-              ))}
-            </div>
           </div>
         )}
       </div>

@@ -18,6 +18,35 @@
   <title>Wellmora Ledger - Business Expense & Ledger Tracking</title>
   <script>
     (function () {
+      function isExtMsgChannelErr(err) {
+        try {
+          var msg = (err && (err.message || (err.reason && err.reason.message))) || String(err || '');
+          var low = String(msg).toLowerCase();
+          return (
+            low.indexOf('message channel closed before a response was received') !== -1 ||
+            low.indexOf('listener indicated an asynchronous response') !== -1 ||
+            low.indexOf('asynchronous response by returning true') !== -1
+          );
+        } catch (e) {
+          return false;
+        }
+      }
+      window.addEventListener('unhandledrejection', function (event) {
+        if (isExtMsgChannelErr(event && event.reason) || isExtMsgChannelErr(event)) {
+          event.preventDefault();
+          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+        }
+      }, true);
+      window.addEventListener('error', function (event) {
+        if (isExtMsgChannelErr(event && event.error) || isExtMsgChannelErr(event && event.message) || isExtMsgChannelErr(event)) {
+          event.preventDefault();
+          if (event.stopImmediatePropagation) event.stopImmediatePropagation();
+        }
+      }, true);
+    })();
+  </script>
+  <script>
+    (function () {
       try {
         const theme = localStorage.getItem('theme') || 'light';
         if (theme === 'dark') {

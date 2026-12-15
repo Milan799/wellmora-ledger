@@ -64,7 +64,11 @@ self.addEventListener('fetch', (event) => {
     path.startsWith('/auth/') || 
     path.startsWith('/transactions') || 
     path.startsWith('/bank-transactions') || 
+    path.startsWith('/bank-accounts') || 
     path.startsWith('/partner-flows') || 
+    path.startsWith('/wholesale-purchases') || 
+    path.startsWith('/masters') || 
+    path.startsWith('/orders') || 
     path.startsWith('/reports') || 
     path.startsWith('/digest') || 
     path.startsWith('/backups')
