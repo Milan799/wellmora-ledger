@@ -126,7 +126,7 @@ export default function BankLedger({
       }
     });
 
-    return accounts.map(acc => {
+    const mapped = accounts.map(acc => {
       const s = statsByAccId.get(String(acc._id)) || { deposits: 0, withdrawals: 0, count: 0 };
       const opening = Number(acc.openingBalance || 0);
       return {
@@ -137,10 +137,34 @@ export default function BankLedger({
         liveBalance: opening + s.deposits - s.withdrawals
       };
     });
+
+    // Reflect actual consolidated net balance on the Default account by absorbing unfunded (0-deposit) negative accounts
+    const defaultAcc = mapped.find(a => a.isDefault) || mapped[0];
+    if (defaultAcc && mapped.length > 1) {
+      let absorbedWithdrawals = 0;
+      let absorbedCount = 0;
+      mapped.forEach(acc => {
+        if (String(acc._id) === String(defaultAcc._id)) return;
+        if (acc.deposits === 0 && acc.liveBalance < 0) {
+          absorbedWithdrawals += acc.withdrawals;
+          absorbedCount += acc.txCount;
+        }
+      });
+      if (absorbedWithdrawals > 0) {
+        defaultAcc.withdrawals += absorbedWithdrawals;
+        defaultAcc.txCount += absorbedCount;
+        defaultAcc.liveBalance = Number(defaultAcc.openingBalance || 0) + defaultAcc.deposits - defaultAcc.withdrawals;
+      }
+    }
+
+    return mapped;
   }, [bankAccounts, safeTransactions]);
 
-  const filtered = safeTransactions.filter(t => {
+  const dateFiltered = safeTransactions.filter(t =>
+    matchesDateRange(t.date || t.createdAt, dateRange, startDate, endDate)
+  );
 
+  const filtered = dateFiltered.filter(t => {
     const matchesSearch = 
       (t.bankName || '').toLowerCase().includes(search.toLowerCase()) || 
       (t.description || '').toLowerCase().includes(search.toLowerCase()) ||
@@ -148,10 +172,7 @@ export default function BankLedger({
       (t.referenceNumber || '').toLowerCase().includes(search.toLowerCase());
     const matchesType = filterType === 'All' || t.type === filterType;
     const matchesStatus = filterStatus === 'All' || t.status === filterStatus;
-    if (!matchesSearch || !matchesType || !matchesStatus) return false;
-
-    // Date filtering (timezone-safe local YYYY-MM-DD)
-    return matchesDateRange(t.date || t.createdAt, dateRange, startDate, endDate);
+    return matchesSearch && matchesType && matchesStatus;
   });
 
   useEffect(() => {
@@ -163,18 +184,18 @@ export default function BankLedger({
     ? filtered
     : filtered.slice((currentPage - 1) * effectiveItemsPerPage, currentPage * effectiveItemsPerPage);
 
-  // Calculates settled stats for selected date filter (Completed only, consistent with Financial Overview & reports)
-  const totalDeposit = filtered
+  // Top KPI cards reflect overall settled Bank Balance for the selected date period (not shrunk when clicking an account to filter the table)
+  const totalDeposit = dateFiltered
     .filter(t => t.type === 'Deposit' && t.status === 'Completed')
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
-  const totalWithdrawal = filtered
+  const totalWithdrawal = dateFiltered
     .filter(t => (t.type === 'Withdrawal' || t.type === 'ATM Withdrawal') && t.status === 'Completed')
     .reduce((sum, t) => sum + Number(t.amount || 0), 0);
 
   const hasActiveFilters = search || filterType !== 'All' || filterStatus !== 'All' || dateRange !== 'all' || startDate || endDate;
 
-  const totalOpeningBalance = (!hasActiveFilters && Array.isArray(bankAccounts))
+  const totalOpeningBalance = (dateRange === 'all' && Array.isArray(bankAccounts))
     ? bankAccounts.reduce((sum, acc) => sum + Number(acc.openingBalance || 0), 0)
     : 0;
   const netBalance = totalOpeningBalance + totalDeposit - totalWithdrawal;

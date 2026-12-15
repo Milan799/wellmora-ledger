@@ -56,7 +56,7 @@ async function attachBalances(accounts) {
     }
   }
 
-  return accounts.map(acc => {
+  const rawMapped = accounts.map(acc => {
     const idKey = String(acc._id);
     const bKey = normalizeText(acc.bankName);
     const aKey = normalizeText(acc.accountNumber);
@@ -73,6 +73,30 @@ async function attachBalances(accounts) {
       currentBalance: round2(opening + txNet)
     };
   });
+
+  // Include unfunded negative non-default expense accounts (e.g. direct GST payouts) in the Default account's actual net balance
+  const defaultAcc = rawMapped.find(a => a.isDefault) || rawMapped[0];
+  if (defaultAcc && rawMapped.length > 1) {
+    let absorbedDelta = 0;
+    for (const acc of rawMapped) {
+      if (String(acc._id) === String(defaultAcc._id)) continue;
+      const hasDeposits = completedTx.some(tx =>
+        tx.type === 'Deposit' && (
+          String(tx.bankAccountId || '') === String(acc._id) ||
+          normalizeText(tx.accountNumber) === normalizeText(acc.accountNumber)
+        )
+      );
+      if (!hasDeposits && acc.currentBalance < 0) {
+        absorbedDelta += acc.currentBalance;
+      }
+    }
+    if (absorbedDelta !== 0) {
+      defaultAcc.transactionNet = round2(defaultAcc.transactionNet + absorbedDelta);
+      defaultAcc.currentBalance = round2(defaultAcc.currentBalance + absorbedDelta);
+    }
+  }
+
+  return rawMapped;
 }
 
 // GET /api/bank-accounts - List all saved bank accounts with live computed balances
