@@ -27,6 +27,8 @@ async function attachBalances(accounts) {
     if (accKey) accNumCounts.set(accKey, (accNumCounts.get(accKey) || 0) + 1);
   }
 
+  const singleAccountId = accounts.length === 1 ? String(accounts[0]._id) : null;
+
   for (const tx of completedTx) {
     const amt = Number(tx.amount || 0);
     const delta = tx.type === 'Deposit' ? amt : -amt;
@@ -37,9 +39,19 @@ async function attachBalances(accounts) {
       const bKey = normalizeText(tx.bankName);
       const aKey = normalizeText(tx.accountNumber);
       const fullKey = `${bKey}|${aKey}`;
-      txDeltaByNameAcc.set(fullKey, (txDeltaByNameAcc.get(fullKey) || 0) + delta);
-      if (aKey) {
-        txDeltaByAccOnly.set(aKey, (txDeltaByAccOnly.get(aKey) || 0) + delta);
+      const matchesExistingAcc = accounts.some(
+        acc =>
+          (normalizeText(acc.bankName) === bKey && normalizeText(acc.accountNumber) === aKey) ||
+          (aKey && accNumCounts.get(aKey) === 1 && normalizeText(acc.accountNumber) === aKey)
+      );
+      if (matchesExistingAcc) {
+        txDeltaByNameAcc.set(fullKey, (txDeltaByNameAcc.get(fullKey) || 0) + delta);
+        if (aKey) {
+          txDeltaByAccOnly.set(aKey, (txDeltaByAccOnly.get(aKey) || 0) + delta);
+        }
+      } else if (singleAccountId) {
+        // When a single primary bank account is saved, roll all bank ledger entries into its net balance
+        txDeltaByAccountId.set(singleAccountId, (txDeltaByAccountId.get(singleAccountId) || 0) + delta);
       }
     }
   }

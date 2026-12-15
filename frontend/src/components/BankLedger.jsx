@@ -77,7 +77,7 @@ export default function BankLedger({
   const normalizeKey = (val) => String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
   // Compute live per-account balances directly from completed transactions so cards always stay synced
-  const { savedAccountStats, savedTxIdSet } = useMemo(() => {
+  const savedAccountStats = useMemo(() => {
     const accounts = Array.isArray(bankAccounts) ? bankAccounts : [];
     const accNumCounts = new Map();
     accounts.forEach(acc => {
@@ -90,12 +90,12 @@ export default function BankLedger({
       statsByAccId.set(String(acc._id), { deposits: 0, withdrawals: 0, count: 0 });
     });
 
-    const matchedTxIds = new Set();
+    const singleAccount = accounts.length === 1 ? accounts[0] : null;
 
     safeTransactions.forEach(tx => {
+      if (tx.status !== 'Completed') return;
       const amt = Number(tx.amount || 0);
       const isDeposit = tx.type === 'Deposit';
-      const isCompleted = tx.status === 'Completed';
 
       let matchedAcc = null;
       if (tx.bankAccountId) {
@@ -112,21 +112,21 @@ export default function BankLedger({
           matchedAcc = accounts.find(a => normalizeKey(a.accountNumber) === aKey) || null;
         }
       }
+      if (!matchedAcc && singleAccount) {
+        matchedAcc = singleAccount;
+      }
 
       if (matchedAcc) {
-        matchedTxIds.add(String(tx._id));
-        if (isCompleted) {
-          const entry = statsByAccId.get(String(matchedAcc._id));
-          if (entry) {
-            if (isDeposit) entry.deposits += amt;
-            else entry.withdrawals += amt;
-            entry.count += 1;
-          }
+        const entry = statsByAccId.get(String(matchedAcc._id));
+        if (entry) {
+          if (isDeposit) entry.deposits += amt;
+          else entry.withdrawals += amt;
+          entry.count += 1;
         }
       }
     });
 
-    const saved = accounts.map(acc => {
+    return accounts.map(acc => {
       const s = statsByAccId.get(String(acc._id)) || { deposits: 0, withdrawals: 0, count: 0 };
       const opening = Number(acc.openingBalance || 0);
       return {
@@ -137,15 +137,9 @@ export default function BankLedger({
         liveBalance: opening + s.deposits - s.withdrawals
       };
     });
-
-    return { savedAccountStats: saved, savedTxIdSet: matchedTxIds };
   }, [bankAccounts, safeTransactions]);
 
   const filtered = safeTransactions.filter(t => {
-    // Scope Bank Accounts page strictly to Saved Bank Accounts when at least one is configured
-    if (Array.isArray(bankAccounts) && bankAccounts.length > 0) {
-      if (!savedTxIdSet.has(String(t._id))) return false;
-    }
 
     const matchesSearch = 
       (t.bankName || '').toLowerCase().includes(search.toLowerCase()) || 
