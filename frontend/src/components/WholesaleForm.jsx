@@ -24,7 +24,9 @@ export default function WholesaleForm({
   suppliers = ['Dev', 'Sneh'],
   bankAccounts = []
 }) {
-  const supplierList = Array.from(new Set(['Dev', 'Sneh', ...(suppliers || [])])).filter(Boolean);
+  const supplierList = Array.from(
+    new Set((suppliers && suppliers.length > 0) ? suppliers : ['Sneh'])
+  ).filter(Boolean);
   const defaultBank = (bankAccounts || []).find(a => a.isDefault) || (bankAccounts || [])[0] || null;
 
   const [formData, setFormData] = useState({

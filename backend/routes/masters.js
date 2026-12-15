@@ -7,7 +7,7 @@ import WholesalePurchase from '../models/WholesalePurchase.js';
 const router = express.Router();
 
 export const DEFAULT_MASTERS = {
-  suppliers: ['Dev', 'Sneh'],
+  suppliers: ['Sneh'],
   partners: ['Milan Javiya', 'Krushang Prajapati', 'Umang Prajapati', 'Moksh Shah'],
   categories: ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'ATM Cash Withdrawal', 'Others']
 };
@@ -54,22 +54,17 @@ async function savePersistedMasters(masters) {
   return updated.value;
 }
 
-// GET /api/masters - Return dynamic Suppliers, Partners, and Categories merged with existing DB records
+// GET /api/masters - Return persisted Suppliers, Partners, and Categories
 router.get('/', async (req, res, next) => {
   try {
-    const [base, dbCats, dbPartners, dbSellers, dbCustomSellers] = await Promise.all([
+    const [base, dbCats, dbPartners] = await Promise.all([
       getPersistedMasters(),
       Transaction.distinct('category'),
-      PartnerFlow.distinct('partnerName'),
-      WholesalePurchase.distinct('sellerName'),
-      WholesalePurchase.distinct('customSellerName')
+      PartnerFlow.distinct('partnerName')
     ]);
 
-    const suppliers = normalizeList([
-      ...base.suppliers,
-      ...dbSellers.filter(s => s && String(s).toLowerCase() !== 'other'),
-      ...dbCustomSellers
-    ]);
+    // Suppliers strictly respect user's saved master list (removed suppliers do not reappear from old bills)
+    const suppliers = normalizeList(base.suppliers);
     const partners = normalizeList([...base.partners, ...dbPartners]);
     const categories = normalizeList([...base.categories, ...dbCats]);
 

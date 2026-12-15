@@ -11,11 +11,21 @@ import {
 
 const router = express.Router();
 
+const normalizeText = (val) => String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
 // Helper to compute per-account live balances from BankTransaction history
 async function attachBalances(accounts) {
   const completedTx = await BankTransaction.find({ status: 'Completed' }).lean();
   const txDeltaByAccountId = new Map();
   const txDeltaByNameAcc = new Map();
+  const txDeltaByAccOnly = new Map();
+
+  // Check which accountNumbers are unique across saved accounts for safe fallback matching
+  const accNumCounts = new Map();
+  for (const acc of accounts) {
+    const accKey = normalizeText(acc.accountNumber);
+    if (accKey) accNumCounts.set(accKey, (accNumCounts.get(accKey) || 0) + 1);
+  }
 
   for (const tx of completedTx) {
     const amt = Number(tx.amount || 0);
@@ -24,15 +34,26 @@ async function attachBalances(accounts) {
       const idKey = String(tx.bankAccountId);
       txDeltaByAccountId.set(idKey, (txDeltaByAccountId.get(idKey) || 0) + delta);
     } else {
-      const key = `${String(tx.bankName || '').trim().toLowerCase()}|${String(tx.accountNumber || '').trim().toLowerCase()}`;
-      txDeltaByNameAcc.set(key, (txDeltaByNameAcc.get(key) || 0) + delta);
+      const bKey = normalizeText(tx.bankName);
+      const aKey = normalizeText(tx.accountNumber);
+      const fullKey = `${bKey}|${aKey}`;
+      txDeltaByNameAcc.set(fullKey, (txDeltaByNameAcc.get(fullKey) || 0) + delta);
+      if (aKey) {
+        txDeltaByAccOnly.set(aKey, (txDeltaByAccOnly.get(aKey) || 0) + delta);
+      }
     }
   }
 
   return accounts.map(acc => {
     const idKey = String(acc._id);
-    const nameKey = `${String(acc.bankName || '').trim().toLowerCase()}|${String(acc.accountNumber || '').trim().toLowerCase()}`;
-    const txNet = (txDeltaByAccountId.get(idKey) || 0) + (txDeltaByNameAcc.get(nameKey) || 0);
+    const bKey = normalizeText(acc.bankName);
+    const aKey = normalizeText(acc.accountNumber);
+    const nameKey = `${bKey}|${aKey}`;
+    // Prefer exact normalized bank+account match; if accountNumber is unique across saved accounts, include minor bank-name variations (e.g. "SBI" vs "SBI Bank")
+    const matchedDelta = accNumCounts.get(aKey) === 1
+      ? (txDeltaByAccOnly.get(aKey) || 0)
+      : (txDeltaByNameAcc.get(nameKey) || 0);
+    const txNet = (txDeltaByAccountId.get(idKey) || 0) + matchedDelta;
     const opening = Number(acc.openingBalance || 0);
     return {
       ...acc,

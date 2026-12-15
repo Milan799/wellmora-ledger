@@ -350,7 +350,7 @@ export default function App() {
 
   const [masters, setMasters] = useState(() => {
     const defaults = {
-      suppliers: ['Dev', 'Sneh'],
+      suppliers: ['Sneh'],
       partners: ['Milan Javiya', 'Krushang Prajapati', 'Umang Prajapati', 'Moksh Shah'],
       categories: ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'ATM Cash Withdrawal', 'Others']
     };
@@ -388,7 +388,7 @@ export default function App() {
         const data = await safeJsonFetch(response);
         if (data && (data.suppliers || data.partners || data.categories)) {
           const next = {
-            suppliers: data.suppliers || ['Dev', 'Sneh'],
+            suppliers: data.suppliers || ['Sneh'],
             partners: data.partners || ['Milan Javiya', 'Krushang Prajapati', 'Umang Prajapati', 'Moksh Shah'],
             categories: data.categories || ['Sales', 'Purchase', 'Logistics', 'Marketing', 'Office Expense', 'ATM Cash Withdrawal', 'Others']
           };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Calendar, Search, RefreshCw, Trash2, Edit2, ArrowUpRight, ArrowDownRight, CreditCard, Wallet, Landmark, ArrowRightLeft, Plus } from 'lucide-react';
 import ExportDropdown from './ExportDropdown';
 import Pagination from './Pagination';
@@ -73,6 +73,90 @@ export default function BankLedger({
   };
 
   const safeTransactions = transactions || [];
+
+  const normalizeKey = (val) => String(val || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+  // Compute live per-account balances directly from completed transactions so cards always stay synced
+  const { savedAccountStats, unsavedAccountStats } = useMemo(() => {
+    const accounts = Array.isArray(bankAccounts) ? bankAccounts : [];
+    const accNumCounts = new Map();
+    accounts.forEach(acc => {
+      const aKey = normalizeKey(acc.accountNumber);
+      if (aKey) accNumCounts.set(aKey, (accNumCounts.get(aKey) || 0) + 1);
+    });
+
+    const statsByAccId = new Map();
+    accounts.forEach(acc => {
+      statsByAccId.set(String(acc._id), { deposits: 0, withdrawals: 0, count: 0 });
+    });
+
+    const unsavedMap = new Map();
+
+    safeTransactions.forEach(tx => {
+      if (tx.status !== 'Completed') return;
+      const amt = Number(tx.amount || 0);
+      const isDeposit = tx.type === 'Deposit';
+
+      let matchedAcc = null;
+      if (tx.bankAccountId) {
+        matchedAcc = accounts.find(a => String(a._id) === String(tx.bankAccountId)) || null;
+      }
+      if (!matchedAcc) {
+        const bKey = normalizeKey(tx.bankName);
+        const aKey = normalizeKey(tx.accountNumber);
+        matchedAcc = accounts.find(
+          a => normalizeKey(a.bankName) === bKey && normalizeKey(a.accountNumber) === aKey
+        ) || null;
+
+        if (!matchedAcc && aKey && accNumCounts.get(aKey) === 1) {
+          matchedAcc = accounts.find(a => normalizeKey(a.accountNumber) === aKey) || null;
+        }
+      }
+
+      if (matchedAcc) {
+        const entry = statsByAccId.get(String(matchedAcc._id));
+        if (entry) {
+          if (isDeposit) entry.deposits += amt;
+          else entry.withdrawals += amt;
+          entry.count += 1;
+        }
+      } else {
+        const uKey = `${normalizeKey(tx.bankName)}|${normalizeKey(tx.accountNumber)}`;
+        if (!unsavedMap.has(uKey)) {
+          unsavedMap.set(uKey, {
+            bankName: String(tx.bankName || 'Unknown').replace(/\s+/g, ' ').trim(),
+            accountNumber: String(tx.accountNumber || '').trim(),
+            deposits: 0,
+            withdrawals: 0,
+            count: 0
+          });
+        }
+        const uEntry = unsavedMap.get(uKey);
+        if (isDeposit) uEntry.deposits += amt;
+        else uEntry.withdrawals += amt;
+        uEntry.count += 1;
+      }
+    });
+
+    const saved = accounts.map(acc => {
+      const s = statsByAccId.get(String(acc._id)) || { deposits: 0, withdrawals: 0, count: 0 };
+      const opening = Number(acc.openingBalance || 0);
+      return {
+        ...acc,
+        deposits: s.deposits,
+        withdrawals: s.withdrawals,
+        txCount: s.count,
+        liveBalance: opening + s.deposits - s.withdrawals
+      };
+    });
+
+    const unsaved = Array.from(unsavedMap.values()).map(u => ({
+      ...u,
+      net: u.deposits - u.withdrawals
+    }));
+
+    return { savedAccountStats: saved, unsavedAccountStats: unsaved };
+  }, [bankAccounts, safeTransactions]);
 
   const filtered = safeTransactions.filter(t => {
     const matchesSearch = 
@@ -213,18 +297,24 @@ export default function BankLedger({
           )}
         </div>
 
-        {bankAccounts.length === 0 ? (
+        {savedAccountStats.length === 0 ? (
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Save your business bank accounts (e.g. HDFC, SBI) to track per-bank balances, set opening balances, and execute Bank-to-Bank transfers.
           </p>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {bankAccounts.map((acc) => {
-              const bal = Number(acc.currentBalance || 0);
+            {savedAccountStats.map((acc) => {
+              const bal = Number(acc.liveBalance || 0);
               return (
                 <div
                   key={acc._id}
-                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 flex flex-col justify-between gap-2"
+                  onClick={() => setSearch(prev => (prev === acc.accountNumber ? '' : acc.accountNumber))}
+                  className={`p-3.5 rounded-xl border bg-slate-50/70 dark:bg-slate-950/60 flex flex-col justify-between gap-2 cursor-pointer transition-all ${
+                    search === acc.accountNumber
+                      ? 'border-violet-500 ring-1 ring-violet-500/30'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                  title="Click to filter transactions for this account"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -237,10 +327,10 @@ export default function BankLedger({
                         )}
                       </div>
                       <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
-                        {acc.accountNumber} • {acc.accountType || 'Current'}
+                        {acc.accountNumber} • {acc.accountType || 'Current'} ({acc.txCount} tx)
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                       {onEditAccountClick && (
                         <button
                           type="button"
@@ -263,6 +353,10 @@ export default function BankLedger({
                       )}
                     </div>
                   </div>
+                  <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 dark:text-slate-400 pt-1">
+                    <span className="text-emerald-600 dark:text-emerald-400">+{formatCurrency(acc.deposits)}</span>
+                    <span className="text-rose-500 dark:text-rose-400">-{formatCurrency(acc.withdrawals)}</span>
+                  </div>
                   <div className="flex items-baseline justify-between pt-1.5 border-t border-slate-200/70 dark:border-slate-800/70">
                     <span className="text-[10px] text-slate-400 font-semibold">
                       Opening: {formatCurrency(acc.openingBalance || 0)}
@@ -274,6 +368,30 @@ export default function BankLedger({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {unsavedAccountStats.length > 0 && (
+          <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/70 space-y-2">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-600 dark:text-amber-400 block">
+              Other Accounts in Transactions (Not Saved Above — included in Net Bank Balance)
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {unsavedAccountStats.map((u) => (
+                <button
+                  type="button"
+                  key={`${u.bankName}|${u.accountNumber}`}
+                  onClick={() => setSearch(prev => (prev === u.accountNumber ? '' : (u.accountNumber || u.bankName)))}
+                  className="px-3 py-1.5 rounded-xl border border-amber-500/25 bg-amber-500/10 text-xs font-bold flex items-center gap-2 cursor-pointer hover:bg-amber-500/15"
+                  title="Click to filter these transactions"
+                >
+                  <span className="text-slate-800 dark:text-slate-100">{u.bankName} ({u.accountNumber || 'N/A'})</span>
+                  <span className={u.net >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
+                    {u.net >= 0 ? '+' : ''}{formatCurrency(u.net)}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
